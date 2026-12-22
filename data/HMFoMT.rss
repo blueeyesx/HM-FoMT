@@ -1,0 +1,127 @@
+NAME HMFM
+
+#include <eikon.rh>
+#include <avkon.rh>
+#include <avkon.hrh>
+#include <avkon.rsg>
+#include <appinfo.rh>
+#include "HMFoMT.hrh"
+#include "HMFoMT.loc"
+
+RESOURCE RSS_SIGNATURE { }
+RESOURCE TBUF { buf = "HMFoMT"; }
+RESOURCE EIK_APP_INFO
+    {
+    menubar = r_hm_menubar;
+    cba = R_AVKON_SOFTKEYS_OPTIONS_EXIT;
+    }
+RESOURCE LOCALISABLE_APP_INFO r_hmfomt_localisable
+    {
+    short_caption = qtn_app_short_caption_string;
+    caption_and_icon = CAPTION_AND_ICON_INFO
+        {
+        caption = qtn_app_caption_string;
+        number_of_icons = 1;
+        icon_file = "\\resource\\apps\\HMFoMT.mbm";
+        };
+    }
+RESOURCE MENU_BAR r_hm_menubar
+    {
+    titles = { MENU_TITLE { menu_pane = r_hm_menu; } };
+    }
+RESOURCE MENU_PANE r_hm_menu
+    {
+    items =
+        {
+        MENU_ITEM { cascade = r_hm_save; txt = "Save state"; },
+        MENU_ITEM { cascade = r_hm_load; txt = "Load state"; },
+        MENU_ITEM { cascade = r_hm_cheat; txt = "Cheat"; },
+        MENU_ITEM { cascade = r_hm_ori; txt = "Orientasi"; },
+        MENU_ITEM { cascade = r_hm_view; txt = "Tampilan"; },
+        MENU_ITEM { cascade = r_hm_skip; txt = "Frameskip"; },
+        MENU_ITEM { command = EAknSoftkeyExit; txt = "Keluar"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_save
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmSave1; txt = "Slot 1"; },
+        MENU_ITEM { command = EHmSave2; txt = "Slot 2"; },
+        MENU_ITEM { command = EHmSave3; txt = "Slot 3"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_load
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmLoad1; txt = "Slot 1"; },
+        MENU_ITEM { command = EHmLoad2; txt = "Slot 2"; },
+        MENU_ITEM { command = EHmLoad3; txt = "Slot 3"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_cheat
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmCheatAdd; txt = "Tambah kode"; },
+        MENU_ITEM { command = EHmCheatReload; txt = "Muat cheats.txt"; },
+        MENU_ITEM { command = EHmCheatOn; txt = "Aktifkan"; },
+        MENU_ITEM { command = EHmCheatOff; txt = "Matikan"; },
+        MENU_ITEM { command = EHmCheatClear; txt = "Hapus semua"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_ori
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmOriAuto; txt = "Otomatis"; },
+        MENU_ITEM { command = EHmOriPort; txt = "Potret"; },
+        MENU_ITEM { command = EHmOriLand; txt = "Landscape"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_view
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmViewFit; txt = "Pas layar"; },
+        MENU_ITEM { command = EHmViewNative; txt = "Asli 1:1"; },
+        MENU_ITEM { command = EHmViewFill; txt = "Isi penuh (terpotong)"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_skip
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmSkip0; txt = "0"; },
+        MENU_ITEM { command = EHmSkip1; txt = "1"; },
+        MENU_ITEM { command = EHmSkip2; txt = "2"; },
+        MENU_ITEM { command = EHmSkip3; txt = "3"; },
+        MENU_ITEM { command = EHmSkip4; txt = "4"; }
+        };
+    }
+RESOURCE DIALOG r_hm_query
+    {
+    flags = EGeneralQueryFlags;
+    buttons = R_AVKON_SOFTKEYS_OK_CANCEL;
+    items =
+        {
+        DLG_LINE
+            {
+            type = EAknCtQuery;
+            id = EGeneralQuery;
+            control = AVKON_DATA_QUERY
+                {
+                layout = EDataLayout;
+                label = "Kode cheat:";
+                control = EDWIN
+                    {
+                    flags = EEikEdwinNoHorizScrolling;
+                    width = 30;
+                    lines = 1;
+                    maxlength = 40;
+                    };
+                };
+            }
+        };
+    }

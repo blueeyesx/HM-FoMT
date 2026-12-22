@@ -1,0 +1,5 @@
+// HMFoMT.loc - Localization strings for HMFoMT
+// Developer: Marvelous Jr.
+
+#define qtn_app_caption_string          "HMFoMT"
+#define qtn_app_short_caption_string    "HMFoMT"
