@@ -13,6 +13,8 @@
 #include <eikenv.h>
 #include <mdaaudiooutputstream.h>
 #include <mda/common/audio.h>
+#include <GLES/egl.h>
+#include <GLES/gl.h>
 #include <HMFoMT.rsg>
 #include <avkon.hrh>
 #include "HMFoMT.hrh"
@@ -31,6 +33,103 @@ const TInt KBufs = 8;
 const TInt KMaxPending = 3;    // batasi antrean suara agar latensi tetap rendah
 const TInt KAudioChunkBytes = 1600; // sekitar 50 ms pada 16 kHz mono 16-bit
 
+class CEglRenderer : public CBase
+    {
+public:
+    static CEglRenderer* NewL(RWindow& aWindow, const TSize& aSize)
+        {
+        CEglRenderer* self = new (ELeave) CEglRenderer;
+        CleanupStack::PushL(self);
+        self->ConstructL(aWindow, aSize);
+        CleanupStack::Pop(self);
+        return self;
+        }
+    ~CEglRenderer()
+        {
+        if (iDisplay != EGL_NO_DISPLAY)
+            {
+            if (iContext != EGL_NO_CONTEXT && iSurface != EGL_NO_SURFACE)
+                {
+                eglMakeCurrent(iDisplay, iSurface, iSurface, iContext);
+                if (iTexture) glDeleteTextures(1, &iTexture);
+                }
+            eglMakeCurrent(iDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            if (iSurface != EGL_NO_SURFACE) eglDestroySurface(iDisplay, iSurface);
+            if (iContext != EGL_NO_CONTEXT) eglDestroyContext(iDisplay, iContext);
+            eglTerminate(iDisplay);
+            }
+        }
+    void Resize(const TSize& aSize)
+        {
+        if (iDisplay == EGL_NO_DISPLAY || iSurface == EGL_NO_SURFACE) return;
+        eglMakeCurrent(iDisplay, iSurface, iSurface, iContext);
+        glViewport(0, 0, aSize.iWidth, aSize.iHeight);
+        }
+    void Draw(const TUint16* aPixels)
+        {
+        if (!aPixels || iDisplay == EGL_NO_DISPLAY) return;
+        if (!eglMakeCurrent(iDisplay, iSurface, iSurface, iContext)) return;
+        glBindTexture(GL_TEXTURE_2D, iTexture);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 160, GL_RGB,
+            GL_UNSIGNED_SHORT_5_6_5, aPixels);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glVertexPointer(2, GL_SHORT, 0, KVertices);
+        glTexCoordPointer(2, GL_SHORT, 0, KTexCoords);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        eglSwapBuffers(iDisplay, iSurface);
+        }
+private:
+    CEglRenderer() : iDisplay(EGL_NO_DISPLAY), iConfig(0),
+        iContext(EGL_NO_CONTEXT), iSurface(EGL_NO_SURFACE), iTexture(0) {}
+    void ConstructL(RWindow& aWindow, const TSize& aSize)
+        {
+        EGLint attrs[] = {
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES_BIT,
+            EGL_BUFFER_SIZE, 16,
+            EGL_DEPTH_SIZE, 0,
+            EGL_NONE
+            };
+        EGLint count = 0;
+        iDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        if (iDisplay == EGL_NO_DISPLAY) User::Leave(KErrNotSupported);
+        if (!eglInitialize(iDisplay, 0, 0)) User::Leave(KErrNotSupported);
+        if (!eglChooseConfig(iDisplay, attrs, &iConfig, 1, &count) || count < 1)
+            User::Leave(KErrNotSupported);
+        iContext = eglCreateContext(iDisplay, iConfig, EGL_NO_CONTEXT, 0);
+        if (iContext == EGL_NO_CONTEXT) User::Leave(KErrNotSupported);
+        iSurface = eglCreateWindowSurface(iDisplay, iConfig, &aWindow, 0);
+        if (iSurface == EGL_NO_SURFACE) User::Leave(KErrNotSupported);
+        if (!eglMakeCurrent(iDisplay, iSurface, iSurface, iContext))
+            User::Leave(KErrNotSupported);
+        glGenTextures(1, &iTexture);
+        glBindTexture(GL_TEXTURE_2D, iTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 256, 256, 0,
+            GL_RGB, GL_UNSIGNED_SHORT_5_6_5, 0);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_TEXTURE_2D);
+        glTexEnvx(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+        glViewport(0, 0, aSize.iWidth, aSize.iHeight);
+        }
+    static const GLshort KVertices[8];
+    static const GLshort KTexCoords[8];
+    EGLDisplay iDisplay;
+    EGLConfig iConfig;
+    EGLContext iContext;
+    EGLSurface iSurface;
+    GLuint iTexture;
+    };
+const GLshort CEglRenderer::KVertices[8] =
+    { -1, -1, 1, -1, -1, 1, 1, 1 };
+const GLshort CEglRenderer::KTexCoords[8] =
+    { 0, 160, 256, 160, 0, 0, 256, 0 };
+
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
 public:
@@ -38,6 +137,10 @@ public:
         {
         CreateWindowL();
         iCfg.iOri = 0; iCfg.iView = 0; iCfg.iSkip = 1;
+        iBmp = NULL; iRom = NULL; iStream = NULL; iGlesRenderer = NULL;
+        iRunning = EFalse; iReady = EFalse; iPending = 0; iNextBuf = 0;
+        iWrites = iPlayed = iLastErr = iPeak = 0; iSavCrc = 0; iKeys = 0; iCount = 0;
+        Mem::FillZ(&iExtra, sizeof(iExtra));
         iCfg.iDynarec = 0; iCfg.iGles = 0; // aman: Interpreter + renderer software
         iExtra.iVol = 2;
         iOpenErr = iPropErr = 999;   // 999 = belum dijawab sistem
@@ -96,6 +199,11 @@ public:
             User::Leave(KErrNotSupported);
         CleanupStack::PopAndDestroy(sav);
         iRunning = ETrue;
+        if (iCfg.iGles)
+            {
+            TRAPD(glErr, iGlesRenderer = CEglRenderer::NewL(Window(), Size()));
+            if (glErr != KErrNone) { iGlesRenderer = NULL; iCfg.iGles = 0; SaveConfigL(); }
+            }
         br_frameskip(iCfg.iSkip);
         LoadCheatsL();
         LoadExtraL();
@@ -150,9 +258,27 @@ public:
             }
         else if (aCmd == EHmGlesOn)
             {
-            // Backend GLES 1.1 Symbian belum tersedia; jangan mengaktifkan opsi palsu.
-            iCfg.iGles = 0; SaveConfigL();
-            Note(_L("Renderer OpenGL ES belum tersedia. Software tetap aktif."));
+            if (iGlesRenderer)
+                {
+                delete iGlesRenderer; iGlesRenderer = NULL;
+                iCfg.iGles = 0; SaveConfigL();
+                Note(_L("OpenGL ES 1.1 OFF - software renderer"));
+                }
+            else
+                {
+                TRAPD(glErr, iGlesRenderer = CEglRenderer::NewL(Window(), Size()));
+                if (glErr == KErrNone)
+                    {
+                    iCfg.iGles = 1; SaveConfigL();
+                    Note(_L("OpenGL ES 1.1 ON"));
+                    }
+                else
+                    {
+                    delete iGlesRenderer; iGlesRenderer = NULL;
+                    iCfg.iGles = 0; SaveConfigL();
+                    Note(_L("GLES 1.1 tidak tersedia - software renderer"));
+                    }
+                }
             }
         else if (aCmd == EHmMapSet) { iKeys = 0; iMapStep = 0; DrawNow(); }
         else if (aCmd == EHmMapReset) { iKeys = 0; iMapStep = -1; Mem::FillZ(iExtra.iMap, sizeof(iExtra.iMap)); SaveExtraL(); DrawNow(); }
@@ -288,6 +414,7 @@ private:
     // Skala dengan rasio 3:2 tetap, tidak pernah gepeng
     void Render()
         {
+        if (iGlesRenderer) { iGlesRenderer->Draw(br_video()); return; }
         if (!iBmp) return;
         const TSize s = iBmp->SizeInPixels();
         TInt w = 240, h = 160;
@@ -328,6 +455,7 @@ private:
 
     void SizeChanged()
         {
+        if (iGlesRenderer) iGlesRenderer->Resize(Size());
         delete iBmp; iBmp = new CFbsBitmap;
         if (iBmp && iBmp->Create(Size(), EColor64K) != KErrNone) { delete iBmp; iBmp = NULL; }
         Clear();
@@ -335,6 +463,7 @@ private:
 
     void Draw(const TRect&) const
         {
+        if (iGlesRenderer) return;
         if (iBmp) SystemGc().BitBlt(TPoint(0, 0), iBmp);
         else SystemGc().Clear();
         if (iMapStep < 0) return;
@@ -526,6 +655,7 @@ private:
     RFs iFs;
     CPeriodic* iFrameTimer;
     CFbsBitmap* iBmp;
+    CEglRenderer* iGlesRenderer;
     HBufC8* iRom;
     TFileName iDir;
     THmConfig iCfg;
