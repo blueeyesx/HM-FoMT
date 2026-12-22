@@ -1,0 +1,26 @@
+// HMFoMT.loc - Localization strings for HMFoMT
+// Developer: Marvelous Jr.
+
+#define qtn_app_caption_string          "HMFoMT"
+#define qtn_app_short_caption_string    "HMFoMT"
+#define qtn_app_vendor_string           "Marvelous Jr."
+#define qtn_app_version_string          "1.0.0"
+
+#define qtn_softkey_options             "Pilihan"
+#define qtn_softkey_edithud             "Edit HUD"
+#define qtn_softkey_done                "Selesai"
+
+#define qtn_menu_edit_hud               "Edit Posisi HUD"
+#define qtn_menu_reset_hud              "Reset Posisi HUD"
+#define qtn_menu_viewport               "Mode Layar"
+#define qtn_menu_vp_original            "Asli (3:2)"
+#define qtn_menu_vp_widescreen          "Widescreen (1:1)"
+#define qtn_menu_vp_expanded            "Layar Penuh (1:1)"
+#define qtn_menu_save_state             "Simpan State"
+#define qtn_menu_load_state             "Muat State"
+#define qtn_menu_slot_1                 "Slot 1"
+#define qtn_menu_slot_2                 "Slot 2"
+#define qtn_menu_slot_3                 "Slot 3"
+#define qtn_menu_toggle_dialog          "Dialog NPC (Uji)"
+#define qtn_menu_about                  "Tentang"
+#define qtn_menu_exit                   "Keluar"

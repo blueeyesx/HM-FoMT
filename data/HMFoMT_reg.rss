@@ -1,0 +1,20 @@
+// HMFoMT_reg.rss - Application registration for HMFoMT
+// Developer: Marvelous Jr.
+
+CHARACTER_SET UTF8
+
+#include <appinfo.rh>
+#include <HMFoMT.rsg>
+#include "HMFoMT.loc"
+
+UID2 KUidAppRegistrationResourceFile
+UID3 0xE84F4D54
+
+RESOURCE APP_REGISTRATION_INFO
+    {
+    app_file = "HMFoMT";
+    localisable_resource_file = "\\resource\\apps\\HMFoMT";
+    localisable_resource_id = R_HMFOMT_LOCALISABLE;
+    embeddability = KAppNotEmbeddable;
+    newfile = KAppDoesNotSupportNewFile;
+    }

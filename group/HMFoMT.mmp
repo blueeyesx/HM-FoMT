@@ -1,0 +1,60 @@
+// HMFoMT.mmp - HMFoMT
+// Developer: Marvelous Jr.
+// UID3: 0xE84F4D54
+
+TARGET            HMFoMT.exe
+TARGETTYPE        exe
+UID               0x100039CE 0xE84F4D54
+
+SECUREID          0xE84F4D54
+VENDORID          0
+CAPABILITY        None
+
+EPOCSTACKSIZE     0x10000
+EPOCHEAPSIZE      0x100000 0x2000000
+ALWAYS_BUILD_AS_ARM
+OPTION            GCCE -O3 -fno-builtin
+SOURCEPATH        ..\src
+SOURCE            HMFoMT.cpp shim.cpp
+USERINCLUDE       ..\src
+STATICLIBRARY     mgbagba.lib
+
+
+START RESOURCE    ..\data\HMFoMT.rss
+HEADER
+TARGETPATH        resource\apps
+LANG              SC
+END
+
+START RESOURCE    ..\data\HMFoMT_reg.rss
+TARGETPATH        \private\10003a3f\apps
+LANG              SC
+END
+
+START BITMAP      HMFoMT.mbm
+HEADER
+TARGETPATH        \resource\apps
+SOURCEPATH        ..\gfx
+SOURCE            c24 hmfomt_icon.bmp
+SOURCE            8   hmfomt_icon_mask.bmp
+END
+
+USERINCLUDE       ..\data
+
+SYSTEMINCLUDE     \epoc32\include
+
+LIBRARY           euser.lib
+LIBRARY           apparc.lib
+LIBRARY           cone.lib
+LIBRARY           eikcore.lib
+LIBRARY           avkon.lib
+LIBRARY           efsrv.lib
+LIBRARY           fbscli.lib
+LIBRARY           bitgdi.lib
+LIBRARY           gdi.lib
+LIBRARY           ws32.lib
+LIBRARY           eikcoctl.lib
+LIBRARY           bafl.lib
+
+LANG              SC
+LIBRARY           eikdlg.lib
