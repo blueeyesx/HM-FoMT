@@ -1,0 +1,185 @@
+name: Build HMFoMT S60v3 FP1 (SISX)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      sdk_variant:
+        description: "Pilih SDK target S60v3 (fp1 untuk N95 8GB)"
+        required: true
+        type: choice
+        options:
+          - fp1
+          - fp2
+        default: "fp1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout HMFoMT
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          set -euo pipefail
+          sudo dpkg --add-architecture i386
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq \
+            build-essential unshield perl flex bison zlib1g zlib1g-dev zlib1g:i386 \
+            unzip curl libc6:i386 openssl wine
+
+      - name: Checkout RetroSym symbian-s60v3-toolchain
+        uses: actions/checkout@v4
+        with:
+          repository: RetroSym/symbian-s60v3-toolchain
+          path: _toolchain
+
+      - name: Cache RetroSym toolchain (S60v3 SDK + GCCE + GnuPoc)
+        id: tc-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            _toolchain/downloads
+            _toolchain/csl-gcc
+            _toolchain/gnupoc
+            _toolchain/gnupoc-bin
+            _toolchain/compat-bin
+            _toolchain/s60_31
+            _toolchain/s60_32
+            _toolchain/env.sh
+            _toolchain/env-fp1.sh
+          key: retrosym-s60v3-${{ runner.os }}-v1
+
+      - name: Setup RetroSym toolchain
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cd _toolchain
+          sh setup.sh
+
+      - name: Build HMFoMT (gcce urel) & package SISX
+        env:
+          SDK_VARIANT: ${{ inputs.sdk_variant || 'fp1' }}
+          WINEPREFIX: /home/runner/.wine
+          WINEDEBUG: "-all"
+        run: |
+          set -euo pipefail
+
+          if [ "$SDK_VARIANT" = "fp2" ]; then
+            . "$GITHUB_WORKSPACE/_toolchain/env.sh"
+          else
+            . "$GITHUB_WORKSPACE/_toolchain/env-fp1.sh"
+          fi
+
+          # Inti mGBA dikompilasi langsung dengan GCCE menjadi pustaka statis
+          GCC=$(command -v arm-none-symbianelf-gcc || find "$GITHUB_WORKSPACE/_toolchain/csl-gcc" -name arm-none-symbianelf-gcc | head -n 1)
+          AR="${GCC%gcc}ar"
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p obj "${EPOCROOT}epoc32/release/armv5/urel"
+          "$GCC" --version
+          gagal=""
+          for f in port/gen/*.c; do
+            "$GCC" -c "$f" -o "obj/$(basename "$f" .c).o" \
+              -std=gnu99 -O3 -w -march=armv5t -mtune=arm1136j-s -marm -mthumb-interwork \
+              -msoft-float -fno-strict-aliasing -fomit-frame-pointer -fno-common -nostdinc \
+              -DHAVE_STRDUP -DHAVE_STRNDUP -DHAVE_LOCALTIME_R -DM_CORE_GBA -DDISABLE_THREADING -DMINIMAL_CORE=2 -DCOLOR_16_BIT -DCOLOR_5_6_5 \
+              -Iport/compat -Iport/inc -Imgba/include -Imgba/src || gagal="$gagal $f"
+          done
+          if [ -n "$gagal" ]; then echo "GAGAL:$gagal"; exit 1; fi
+          "$AR" rcs "${EPOCROOT}epoc32/release/armv5/urel/mgbagba.lib" obj/*.o
+
+          cd "$GITHUB_WORKSPACE/group"
+          # Buang sisa build lama yang ikut tersimpan di cache toolchain
+          find "${EPOCROOT}epoc32/release" "${EPOCROOT}epoc32/data" "${EPOCROOT}epoc32/include" \
+            \( -iname "hmfomt*.exe" -o -iname "hmfomt*.rsc" -o -iname "hmfomt*.rsg" -o -iname "hmfomt*.mbm" \) -print -delete
+          rm -rf "${EPOCROOT}epoc32/build${GITHUB_WORKSPACE}"
+          bldmake bldfiles
+          abld build gcce urel
+
+          EXE_FILE=$(find "${EPOCROOT}epoc32/release/gcce/urel" -maxdepth 1 -iname "hmfomt.exe" | head -n 1 || true)
+          MBM_FILE=$(find "${EPOCROOT}epoc32/data/z/resource/apps" -maxdepth 1 -iname "hmfomt.mbm" | head -n 1 || true)
+          APP_RSC=$(find "${EPOCROOT}epoc32/data/z/resource/apps" -maxdepth 1 -iname "hmfomt.rsc" | head -n 1 || true)
+          REG_RSC=$(find "${EPOCROOT}epoc32/data/z/private/10003a3f/apps" -maxdepth 1 -iname "hmfomt_reg.rsc" 2>/dev/null | head -n 1 || true)
+          REG_DEST='!:\private\10003a3f\import\apps\HMFoMT_reg.rsc'
+          if [ -z "$REG_RSC" ]; then
+            REG_RSC=$(find "${EPOCROOT}epoc32/data/z/private/10003a3f/import/apps" -maxdepth 1 -iname "hmfomt_reg.rsc" 2>/dev/null | head -n 1 || true)
+            REG_DEST='!:\private\10003a3f\import\apps\HMFoMT_reg.rsc'
+          fi
+
+          if [ -z "$EXE_FILE" ] || [ -z "$MBM_FILE" ] || [ -z "$APP_RSC" ] || [ -z "$REG_RSC" ]; then
+            echo "ERROR: File build/resource tidak lengkap!"
+            echo "EXE=$EXE_FILE MBM=$MBM_FILE APP_RSC=$APP_RSC REG_RSC=$REG_RSC"
+            exit 1
+          fi
+
+          PKG_DIR="$GITHUB_WORKSPACE/sis"
+          mkdir -p "$PKG_DIR"
+          cd "$PKG_DIR"
+
+          to_win_path() {
+            printf 'Z:%s' "$(echo "$1" | sed 's/\//\\/g')"
+          }
+
+          WIN_EXE=$(to_win_path "$EXE_FILE")
+          WIN_MBM=$(to_win_path "$MBM_FILE")
+          WIN_RSC=$(to_win_path "$APP_RSC")
+          WIN_REG=$(to_win_path "$REG_RSC")
+
+          printf '&EN\r\n#{"HMFoMT"},(0xE84F4D54),1,0,0,TYPE=SA\r\n%%{"Marvelous Jr."}\r\n:"Marvelous Jr."\r\n[0x101F7961], 0, 0, 0, {"Series60ProductID"}\r\n"%s"-"!:\\sys\\bin\\HMFoMT.exe"\r\n"%s"-"!:\\resource\\apps\\HMFoMT.rsc"\r\n"%s"-"!:\\resource\\apps\\HMFoMT.mbm"\r\n"%s"-"%s"\r\n' \
+            "$WIN_EXE" "$WIN_RSC" "$WIN_MBM" "$WIN_REG" "$REG_DEST" > HMFoMT_ci.pkg
+
+          echo "=== HMFoMT_ci.pkg ==="
+          cat HMFoMT_ci.pkg
+
+          openssl req -x509 -sha1 -newkey rsa:1024 -nodes \
+            -keyout hmfomt.key \
+            -out hmfomt.cer \
+            -days 3650 \
+            -subj "/CN=Marvelous Jr./O=Marvelous Jr."
+
+          # Symbian 9.x hanya mengenali sertifikat SHA-1 dan kunci format RSA lama
+          openssl rsa -in hmfomt.key -traditional -out hmfomt.key
+          openssl x509 -in hmfomt.cer -noout -text | grep "sha1WithRSAEncryption" >/dev/null
+
+          MAKESIS_EXE=$(find "${EPOCROOT}epoc32/tools" "$GITHUB_WORKSPACE/_toolchain" -iname "makesis.exe" 2>/dev/null | head -n 1 || true)
+          SIGNSIS_EXE=$(find "${EPOCROOT}epoc32/tools" "$GITHUB_WORKSPACE/_toolchain" -iname "signsis.exe" 2>/dev/null | head -n 1 || true)
+
+          echo "MAKESIS_EXE=${MAKESIS_EXE:-MISSING}"
+          echo "SIGNSIS_EXE=${SIGNSIS_EXE:-MISSING}"
+
+          if [ -z "$MAKESIS_EXE" ] || [ ! -f "$MAKESIS_EXE" ]; then
+            echo "ERROR: makesis.exe tidak ditemukan."
+            exit 1
+          fi
+          if [ -z "$SIGNSIS_EXE" ] || [ ! -f "$SIGNSIS_EXE" ]; then
+            echo "ERROR: signsis.exe tidak ditemukan."
+            exit 1
+          fi
+
+          rm -f HMFoMT.sis HMFoMT.sisx
+          wine "$MAKESIS_EXE" HMFoMT_ci.pkg HMFoMT.sis
+          test -s HMFoMT.sis
+
+          wine "$SIGNSIS_EXE" HMFoMT.sis HMFoMT.sisx hmfomt.cer hmfomt.key
+          test -s HMFoMT.sisx
+
+          SIZE_SIS=$(stat -c%s HMFoMT.sis)
+          SIZE_SISX=$(stat -c%s HMFoMT.sisx)
+          echo "SIZE_SIS=$SIZE_SIS SIZE_SISX=$SIZE_SISX"
+          if [ "$SIZE_SISX" -le "$SIZE_SIS" ]; then
+            echo "ERROR: HMFoMT.sisx tidak bertambah ukuran setelah signsis."
+            exit 1
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp HMFoMT.sis HMFoMT.sisx hmfomt.cer hmfomt.key "$GITHUB_WORKSPACE/dist/"
+          ls -lh "$GITHUB_WORKSPACE/dist/"
+
+      - name: Upload S60v3 SISX artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: HMFoMT-S60v3-${{ inputs.sdk_variant || 'fp1' }}-SISX
+          path: dist/*
