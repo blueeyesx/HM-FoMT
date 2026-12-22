@@ -44,7 +44,7 @@ public:
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
         // Prioritas Idle dapat membuat loop game/audio kelaparan.
-        iIdle = CIdle::NewL(CActive::EPriorityStandard);
+        iIdle = CPeriodic::NewL(CActive::EPriorityStandard);
         SetRect(aRect);
         ActivateL();
         }
@@ -102,7 +102,7 @@ public:
         iStream = CMdaAudioOutputStream::NewL(*this);
         iStream->Open(&iSettings);
         iNext = User::NTickCount();
-        iIdle->Start(TCallBack(Tick, this));
+        iIdle->Start(0, 16667, TCallBack(Tick, this));
         }
 
     void SetPaused(TBool aPause)
@@ -119,7 +119,7 @@ public:
         else
             {
             iNext = User::NTickCount();
-            iIdle->Start(TCallBack(Tick, this));
+            iIdle->Start(0, 16667, TCallBack(Tick, this));
             }
         }
 
@@ -142,21 +142,11 @@ public:
             iCfg.iDynarec = 0; SaveConfigL();
             Note(_L("CPU: Interpreter (Basic/Default)"));
             }
-        else if (aCmd == EHmDynarecOff)
-            {
-            iCfg.iDynarec = 0; SaveConfigL();
-            Note(_L("Dynarec OFF: memakai Interpreter"));
-            }
         else if (aCmd == EHmDynarecOn)
             {
             // Belum ada backend ARM Dynarec terintegrasi untuk Symbian.
             iCfg.iDynarec = 0; SaveConfigL();
             Note(_L("ARM Dynarec belum tersedia. Interpreter tetap aktif."));
-            }
-        else if (aCmd == EHmGlesOff)
-            {
-            iCfg.iGles = 0; SaveConfigL();
-            Note(_L("OpenGL ES OFF: renderer software aktif"));
             }
         else if (aCmd == EHmGlesOn)
             {
@@ -201,31 +191,31 @@ private:
         if (iReady) iStream->SetVolume(iStream->MaxVolume() * iExtra.iVol / 3);
         }
 
-    // Kumpulkan sekitar 100 ms per buffer; tahan 2 buffer dulu sebelum mulai,
-    // karena potongan yang terlalu kecil bisa tidak pernah terdengar
+    // Buffer sekitar 50 ms. Callback audio MDA harus tetap mendapat waktu
+    // dari active scheduler; antrean penuh tidak boleh menyebabkan sampel dibuang.
     void PlayAudio()
         {
-        TBuf8<8192>& b = iAudio[(iNextBuf + iHeld) % KBufs];
+        if (!iReady || !iStream || iPending >= KMaxPending) return;
+        TBuf8<8192>& b = iAudio[iNextBuf];
         TInt len = b.Length();
+        if (len >= b.MaxLength()) { b.Zero(); len = 0; }
         TInt16* out = reinterpret_cast<TInt16*>(const_cast<TUint8*>(b.Ptr()) + len);
-        TInt n = br_audio(out, (b.MaxLength() - len) / 2);
+        TInt n = br_audio(out, Min((b.MaxLength() - len) / 2, 800));
         for (TInt i = 0; i < n; ++i) iPeak = Max(iPeak, Abs(TInt(out[i])));
-        if (!iReady || !iExtra.iVol) { b.Zero(); return; }
+        if (!iExtra.iVol) { b.Zero(); return; }
+        if (n <= 0) return;
         b.SetLength(len + n * 2);
         if (b.Length() < KAudioChunkBytes) return;
-        if (iPending >= KMaxPending) { b.Zero(); return; }
-        ++iHeld;
-        if (!iPrimed && iHeld < 2) return;
-        iPrimed = ETrue;
-        while (iHeld > 0)
+        ++iPending;
+        TRAPD(err, iStream->WriteL(b));
+        if (err != KErrNone)
             {
-            TBuf8<8192>& w = iAudio[iNextBuf];
+            --iPending; iLastErr = err; b.Zero();
+            }
+        else
+            {
+            ++iWrites;
             iNextBuf = (iNextBuf + 1) % KBufs;
-            --iHeld;
-            ++iPending;
-            TRAPD(err, iStream->WriteL(w));
-            if (err != KErrNone) { --iPending; iLastErr = err; }
-            else ++iWrites;
             }
         }
 
@@ -291,11 +281,8 @@ private:
             TRAP_IGNORE(FlushSaveL());
             User::ResetInactivityTime();
             }
-        // jaga 60 fps (satuan NTickCount = 1 ms)
-        iNext += frames * 50 / 3;
-        TInt wait = TInt(iNext - User::NTickCount());
-        if (wait > 0 && wait < 200) User::AfterHighRes(wait * 1000);
-        else if (wait < -200) iNext = User::NTickCount();
+        // CPeriodic mengatur interval 60 Hz. Jangan tidur di callback:
+        // active scheduler harus bebas memproses callback pemutar audio MDA.
         }
 
     // Skala dengan rasio 3:2 tetap, tidak pernah gepeng
@@ -537,7 +524,7 @@ private:
         }
 
     RFs iFs;
-    CIdle* iIdle;
+    CPeriodic* iIdle;
     CFbsBitmap* iBmp;
     HBufC8* iRom;
     TFileName iDir;
