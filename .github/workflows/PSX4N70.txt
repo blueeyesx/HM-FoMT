@@ -1,1 +1,0 @@
-Sekarang berikan kode lengkap untuk build ke sis/sisx github, di repositori ada folder & isinya namanya PSX4N70, dan di release ada SDK S60v2 FP3& Perl 5.6.1  namanya tagnya v2.8-sdk, nama file portablenya s60_2nd_sdk_fp3.Portable.zip, CommonFiles.zip, ActivePerl-5.6.1.635-MSWin32-x86.Portable.zip
