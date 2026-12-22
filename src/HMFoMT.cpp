@@ -44,14 +44,14 @@ public:
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
         // Prioritas Idle dapat membuat loop game/audio kelaparan.
-        iIdle = CPeriodic::NewL(CActive::EPriorityStandard);
+        iFrameTimer = CPeriodic::NewL(CActive::EPriorityLow);
         SetRect(aRect);
         ActivateL();
         }
 
     ~CHmView()
         {
-        delete iIdle;
+        delete iFrameTimer;
         if (iStream) { iStream->Stop(); delete iStream; }
         if (iRunning) { TRAP_IGNORE(FlushSaveL()); br_close(); }
         delete iRom;
@@ -101,14 +101,14 @@ public:
         LoadExtraL();
         iStream = CMdaAudioOutputStream::NewL(*this);
         iStream->Open(&iSettings);
-        iNext = User::NTickCount();
-        iIdle->Start(0, 16667, TCallBack(Tick, this));
+        
+        iFrameTimer->Start(0, 16667, TCallBack(Tick, this));
         }
 
     void SetPaused(TBool aPause)
         {
         if (!iRunning) return;
-        iIdle->Cancel();
+        iFrameTimer->Cancel();
         iKeys = 0;
         if (aPause)
             {
@@ -118,8 +118,8 @@ public:
             }
         else
             {
-            iNext = User::NTickCount();
-            iIdle->Start(0, 16667, TCallBack(Tick, this));
+            
+            iFrameTimer->Start(0, 16667, TCallBack(Tick, this));
             }
         }
 
@@ -182,7 +182,7 @@ public:
         {
         iLastErr = aError;
         iPending = 0;
-        iPrimed = EFalse;
+        
         }
 
 private:
@@ -222,7 +222,7 @@ private:
     // Buang sisa buffer setelah berhenti atau kehabisan data
     void ResetAudio()
         {
-        iPending = 0; iHeld = 0; iPrimed = EFalse;
+        iPending = 0; 
         for (TInt i = 0; i < KBufs; ++i) iAudio[i].Zero();
         }
 
@@ -268,7 +268,7 @@ private:
 
     void Step()
         {
-        if (iMapStep >= 0) { User::AfterHighRes(20000); iNext = User::NTickCount(); return; }
+        if (iMapStep >= 0) return;
         TInt frames = iCfg.iSkip + 1;
         for (TInt i = 0; i < frames; ++i) br_frame(iKeys);
         PlayAudio();
@@ -524,22 +524,21 @@ private:
         }
 
     RFs iFs;
-    CPeriodic* iIdle;
+    CPeriodic* iFrameTimer;
     CFbsBitmap* iBmp;
     HBufC8* iRom;
     TFileName iDir;
     THmConfig iCfg;
     TUint iKeys;
-    TUint32 iNext;
     TInt iCount;
     TUint16 iSavCrc;
     TBool iRunning;
     CMdaAudioOutputStream* iStream;
     TMdaAudioDataSettings iSettings;
     TBuf8<8192> iAudio[KBufs];
-    TInt iNextBuf, iPending, iHeld;
+    TInt iNextBuf, iPending;
     TInt iOpenErr, iPropErr, iWrites, iPlayed, iLastErr, iPeak;
-    TBool iReady, iPrimed;
+    TBool iReady;
     THmExtra iExtra;
     TInt iMapStep;
     TInt iNewMap[10];
