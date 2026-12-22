@@ -76,7 +76,7 @@ public:
         eglMakeCurrent(iDisplay, iSurface, iSurface, iContext);
         glViewport(0, 0, aSize.iWidth, aSize.iHeight);
         }
-    void Draw(const TUint16* aPixels, const TSize& aSize, TInt aMode)
+    void Draw(const TUint16* aPixels, const TSize& aSize, TInt aMode, TBool aPortrait)
         {
         if (!aPixels || iDisplay == EGL_NO_DISPLAY) return;
         if (!eglMakeCurrent(iDisplay, iSurface, iSurface, iContext)) return;
@@ -84,8 +84,8 @@ public:
         glClear(GL_COLOR_BUFFER_BIT);
         if (aMode != 2)
             {
-            const TInt ratioW = (aMode == 1) ? 4 : 3;
-            const TInt ratioH = 3;
+            const TInt ratioW = aPortrait ? ((aMode == 1) ? 3 : 2) : ((aMode == 1) ? 4 : 3);
+            const TInt ratioH = aPortrait ? 4 : 3;
             TInt w = aSize.iWidth, h = aSize.iHeight;
             if (aSize.iWidth * ratioH <= aSize.iHeight * ratioW)
                 h = w * ratioH / ratioW;
@@ -99,7 +99,7 @@ public:
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
         glVertexPointer(2, GL_SHORT, 0, KVertices);
-        glTexCoordPointer(2, GL_FIXED, 0, KTexCoords);
+        glTexCoordPointer(2, GL_FIXED, 0, aPortrait ? KTexCoordsPortrait : KTexCoords);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         eglSwapBuffers(iDisplay, iSurface);
         }
@@ -141,6 +141,7 @@ private:
         }
     static const GLshort KVertices[8];
     static const GLfixed KTexCoords[8];
+    static const GLfixed KTexCoordsPortrait[8];
     EGLDisplay iDisplay;
     EGLConfig iConfig;
     EGLContext iContext;
@@ -151,6 +152,8 @@ const GLshort CEglRenderer::KVertices[8] =
     { -1, -1, 1, -1, -1, 1, 1, 1 };
 const GLfixed CEglRenderer::KTexCoords[8] =
     { 0, 40960, 65536, 40960, 0, 0, 65536, 0 };
+const GLfixed CEglRenderer::KTexCoordsPortrait[8] =
+    { 0, 0, 0, 40960, 65536, 0, 65536, 40960 };
 
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
@@ -441,7 +444,7 @@ private:
         {
         if (iGlesRenderer)
             {
-            iGlesRenderer->Draw(br_video(), Size(), iCfg.iView);
+            iGlesRenderer->Draw(br_video(), Size(), iCfg.iView, iCfg.iOri == 1);
             return;
             }
         if (!iBmp) return;
@@ -449,8 +452,9 @@ private:
         TInt w = s.iWidth, h = s.iHeight;
         if (iCfg.iView != 2)
             {
-            const TInt ratioW = (iCfg.iView == 1) ? 4 : 3;
-            const TInt ratioH = 3;
+            const TBool portrait = (iCfg.iOri == 1);
+            const TInt ratioW = portrait ? ((iCfg.iView == 1) ? 3 : 2) : ((iCfg.iView == 1) ? 4 : 3);
+            const TInt ratioH = portrait ? 4 : 3;
             if (s.iWidth * ratioH <= s.iHeight * ratioW)
                 { w = s.iWidth; h = w * ratioH / ratioW; }
             else
@@ -464,13 +468,26 @@ private:
         TUint8* base = reinterpret_cast<TUint8*>(iBmp->DataAddress());
         Mem::FillZ(base, stride * s.iHeight);
         const TUint16* src = br_video();
+        const TBool portrait = (iCfg.iOri == 1);
         for (TInt y = 0; y < h; ++y)
             {
-            const TInt sy = (y * stepY) >> 16;
-            const TUint16* line = src + sy * 256;
             TUint16* d = reinterpret_cast<TUint16*>(base + (oy + y) * stride) + ox;
-            TInt fx = 0;
-            for (TInt x = 0; x < w; ++x, fx += stepX) *d++ = line[fx >> 16];
+            if (portrait)
+                {
+                const TInt sx = (y * 240) / Max(h, 1);
+                for (TInt x = 0; x < w; ++x)
+                    {
+                    const TInt sy = 159 - (x * 160) / Max(w, 1);
+                    *d++ = src[sy * 256 + sx];
+                    }
+                }
+            else
+                {
+                const TInt sy = (y * stepY) >> 16;
+                const TUint16* line = src + sy * 256;
+                TInt fx = 0;
+                for (TInt x = 0; x < w; ++x, fx += stepX) *d++ = line[fx >> 16];
+                }
             }
         iBmp->UnlockHeap();
         }
