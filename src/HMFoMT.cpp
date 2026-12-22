@@ -23,11 +23,13 @@ _LIT(KDirE, "E:\\Data\\HMFoMT\\");
 _LIT(KDirC, "C:\\Data\\HMFoMT\\");
 const TInt KSavSize = 0x8000;
 
-struct THmConfig { TInt iOri; TInt iView; TInt iSkip; };
+struct THmConfig { TInt iOri; TInt iView; TInt iSkip; TInt iDynarec; TInt iGles; };
+struct THmConfigV1 { TInt iOri; TInt iView; TInt iSkip; };
 // iMap[0] == 0 berarti memakai tombol bawaan
 struct THmExtra { TInt iVol; TInt iMap[10]; };
 const TInt KBufs = 8;
-const TInt KMaxPending = 4;    // batasi jeda suara sekitar 0,4 detik
+const TInt KMaxPending = 3;    // batasi antrean suara agar latensi tetap rendah
+const TInt KAudioChunkBytes = 1600; // sekitar 50 ms pada 16 kHz mono 16-bit
 
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
@@ -36,11 +38,13 @@ public:
         {
         CreateWindowL();
         iCfg.iOri = 0; iCfg.iView = 0; iCfg.iSkip = 1;
+        iCfg.iDynarec = 0; iCfg.iGles = 0; // aman: Interpreter + renderer software
         iExtra.iVol = 2;
         iOpenErr = iPropErr = 999;   // 999 = belum dijawab sistem
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
-        iIdle = CIdle::NewL(CActive::EPriorityIdle);
+        // Prioritas Idle dapat membuat loop game/audio kelaparan.
+        iIdle = CIdle::NewL(CActive::EPriorityStandard);
         SetRect(aRect);
         ActivateL();
         }
@@ -133,6 +137,33 @@ public:
         else if (aCmd >= EHmSkip0 && aCmd <= EHmSkip4) { iCfg.iSkip = aCmd - EHmSkip0; br_frameskip(iCfg.iSkip); SaveConfigL(); }
         else if (aCmd >= EHmVol0 && aCmd <= EHmVol3) { iExtra.iVol = aCmd - EHmVol0; ApplyVolume(); SaveExtraL(); }
         else if (aCmd == EHmVolInfo) AudioInfo();
+        else if (aCmd == EHmCpuInterpreter)
+            {
+            iCfg.iDynarec = 0; SaveConfigL();
+            Note(_L("CPU: Interpreter (Basic/Default)"));
+            }
+        else if (aCmd == EHmDynarecOff)
+            {
+            iCfg.iDynarec = 0; SaveConfigL();
+            Note(_L("Dynarec OFF: memakai Interpreter"));
+            }
+        else if (aCmd == EHmDynarecOn)
+            {
+            // Belum ada backend ARM Dynarec terintegrasi untuk Symbian.
+            iCfg.iDynarec = 0; SaveConfigL();
+            Note(_L("ARM Dynarec belum tersedia. Interpreter tetap aktif."));
+            }
+        else if (aCmd == EHmGlesOff)
+            {
+            iCfg.iGles = 0; SaveConfigL();
+            Note(_L("OpenGL ES OFF: renderer software aktif"));
+            }
+        else if (aCmd == EHmGlesOn)
+            {
+            // Backend GLES 1.1 Symbian belum tersedia; jangan mengaktifkan opsi palsu.
+            iCfg.iGles = 0; SaveConfigL();
+            Note(_L("Renderer OpenGL ES belum tersedia. Software tetap aktif."));
+            }
         else if (aCmd == EHmMapSet) { iKeys = 0; iMapStep = 0; DrawNow(); }
         else if (aCmd == EHmMapReset) { iKeys = 0; iMapStep = -1; Mem::FillZ(iExtra.iMap, sizeof(iExtra.iMap)); SaveExtraL(); DrawNow(); }
         }
@@ -181,7 +212,7 @@ private:
         for (TInt i = 0; i < n; ++i) iPeak = Max(iPeak, Abs(TInt(out[i])));
         if (!iReady || !iExtra.iVol) { b.Zero(); return; }
         b.SetLength(len + n * 2);
-        if (b.Length() < 3200) return;
+        if (b.Length() < KAudioChunkBytes) return;
         if (iPending >= KMaxPending) { b.Zero(); return; }
         ++iHeld;
         if (!iPrimed && iHeld < 2) return;
@@ -479,7 +510,18 @@ private:
     void LoadConfigL()
         {
         HBufC8* buf = ReadL(Path(_L("config.bin")));
-        if (buf && buf->Length() == sizeof(THmConfig)) Mem::Copy(&iCfg, buf->Ptr(), sizeof(THmConfig));
+        if (buf)
+            {
+            if (buf->Length() == sizeof(THmConfig))
+                Mem::Copy(&iCfg, buf->Ptr(), sizeof(THmConfig));
+            else if (buf->Length() == sizeof(THmConfigV1))
+                {
+                THmConfigV1 old;
+                Mem::Copy(&old, buf->Ptr(), sizeof(old));
+                iCfg.iOri = old.iOri; iCfg.iView = old.iView; iCfg.iSkip = old.iSkip;
+                iCfg.iDynarec = 0; iCfg.iGles = 0;
+                }
+            }
         delete buf;
         }
 
