@@ -40,14 +40,14 @@ public:
         iOpenErr = iPropErr = 999;   // 999 = belum dijawab sistem
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
-        iIdle = CIdle::NewL(CActive::EPriorityIdle);
+        iFrameTimer = CPeriodic::NewL(CActive::EPriorityStandard);
         SetRect(aRect);
         ActivateL();
         }
 
     ~CHmView()
         {
-        delete iIdle;
+        delete iFrameTimer;
         if (iStream) { iStream->Stop(); delete iStream; }
         if (iRunning) { TRAP_IGNORE(FlushSaveL()); br_close(); }
         delete iRom;
@@ -97,14 +97,13 @@ public:
         LoadExtraL();
         iStream = CMdaAudioOutputStream::NewL(*this);
         iStream->Open(&iSettings);
-        iNext = User::NTickCount();
-        iIdle->Start(TCallBack(Tick, this));
+        StartFrameTimer();
         }
 
     void SetPaused(TBool aPause)
         {
         if (!iRunning) return;
-        iIdle->Cancel();
+        iFrameTimer->Cancel();
         iKeys = 0;
         if (aPause)
             {
@@ -114,8 +113,7 @@ public:
             }
         else
             {
-            iNext = User::NTickCount();
-            iIdle->Start(TCallBack(Tick, this));
+            StartFrameTimer();
             }
         }
 
@@ -130,7 +128,7 @@ public:
         else if (aCmd == EHmCheatOff) br_cheat_enable(0);
         else if (aCmd == EHmCheatClear) br_cheat_clear();
         else if (aCmd >= EHmViewFit && aCmd <= EHmViewFill) { iCfg.iView = aCmd - EHmViewFit; SaveConfigL(); Clear(); }
-        else if (aCmd >= EHmSkip0 && aCmd <= EHmSkip4) { iCfg.iSkip = aCmd - EHmSkip0; br_frameskip(iCfg.iSkip); SaveConfigL(); }
+        else if (aCmd >= EHmSkip0 && aCmd <= EHmSkip4) { iCfg.iSkip = aCmd - EHmSkip0; br_frameskip(iCfg.iSkip); SaveConfigL(); StartFrameTimer(); }
         else if (aCmd >= EHmVol0 && aCmd <= EHmVol3) { iExtra.iVol = aCmd - EHmVol0; ApplyVolume(); SaveExtraL(); }
         else if (aCmd == EHmVolInfo) AudioInfo();
         else if (aCmd == EHmMapSet) { iKeys = 0; iMapStep = 0; DrawNow(); }
@@ -245,9 +243,17 @@ private:
 
     static TInt Tick(TAny* aSelf) { static_cast<CHmView*>(aSelf)->Step(); return ETrue; }
 
+    void StartFrameTimer()
+        {
+        if (!iFrameTimer || !iRunning) return;
+        iFrameTimer->Cancel();
+        const TInt interval = (iCfg.iSkip + 1) * 16667;
+        iFrameTimer->Start(0, TTimeIntervalMicroSeconds32(interval), TCallBack(Tick, this));
+        }
+
     void Step()
         {
-        if (iMapStep >= 0) { User::AfterHighRes(20000); iNext = User::NTickCount(); return; }
+        if (iMapStep >= 0) return;
         TInt frames = iCfg.iSkip + 1;
         for (TInt i = 0; i < frames; ++i) br_frame(iKeys);
         PlayAudio();
@@ -260,11 +266,6 @@ private:
             TRAP_IGNORE(FlushSaveL());
             User::ResetInactivityTime();
             }
-        // jaga 60 fps (satuan NTickCount = 1 ms)
-        iNext += frames * 50 / 3;
-        TInt wait = TInt(iNext - User::NTickCount());
-        if (wait > 0 && wait < 200) User::AfterHighRes(wait * 1000);
-        else if (wait < -200) iNext = User::NTickCount();
         }
 
     // Skala dengan rasio 3:2 tetap, tidak pernah gepeng
@@ -495,13 +496,12 @@ private:
         }
 
     RFs iFs;
-    CIdle* iIdle;
+    CPeriodic* iFrameTimer;
     CFbsBitmap* iBmp;
     HBufC8* iRom;
     TFileName iDir;
     THmConfig iCfg;
     TUint iKeys;
-    TUint32 iNext;
     TInt iCount;
     TUint16 iSavCrc;
     TBool iRunning;
