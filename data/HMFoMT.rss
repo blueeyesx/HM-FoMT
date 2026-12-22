@@ -41,6 +41,7 @@ RESOURCE MENU_PANE r_hm_menu
         MENU_ITEM { cascade = r_hm_skip; txt = "Frameskip"; },
         MENU_ITEM { cascade = r_hm_vol; txt = "Suara"; },
         MENU_ITEM { cascade = r_hm_map; txt = "Tombol"; },
+        MENU_ITEM { cascade = r_hm_performa; txt = "Performa"; },
         MENU_ITEM { command = EAknSoftkeyExit; txt = "Keluar"; }
         };
     }
@@ -111,6 +112,17 @@ RESOURCE MENU_PANE r_hm_vol
         MENU_ITEM { command = EHmVol2; txt = "Sedang"; },
         MENU_ITEM { command = EHmVol3; txt = "Keras"; },
         MENU_ITEM { command = EHmVolInfo; txt = "Info suara"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_performa
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmCpuInterpreter; txt = "CPU: Interpreter (Basic/Default)"; },
+        MENU_ITEM { command = EHmDynarecOn; txt = "ARM Dynarec: ON"; },
+        MENU_ITEM { command = EHmDynarecOff; txt = "ARM Dynarec: OFF"; },
+        MENU_ITEM { command = EHmGlesOn; txt = "OpenGL ES: ON"; },
+        MENU_ITEM { command = EHmGlesOff; txt = "OpenGL ES: OFF"; }
         };
     }
 RESOURCE MENU_PANE r_hm_map
