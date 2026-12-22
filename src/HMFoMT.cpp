@@ -26,8 +26,8 @@ const TInt KSavSize = 0x8000;
 struct THmConfig { TInt iOri; TInt iView; TInt iSkip; };
 // iMap[0] == 0 berarti memakai tombol bawaan
 struct THmExtra { TInt iVol; TInt iMap[10]; };
-const TInt KBufs = 8;
-const TInt KMaxPending = 4;    // batasi jeda suara sekitar 0,4 detik
+const TInt KBufs = 4;              // pola antrean buffer gpSP
+const TInt KAudioChunkBytes = 640; // 20 ms pada 16 kHz, mono, PCM16
 
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
@@ -38,6 +38,12 @@ public:
         iCfg.iOri = 0; iCfg.iView = 0; iCfg.iSkip = 1;
         iExtra.iVol = 2;
         iOpenErr = iPropErr = 999;   // 999 = belum dijawab sistem
+        iWrites = iPlayed = iLastErr = iPeak = 0;
+        iReady = EFalse;
+        iFillBuf = -1;
+        iAudioWait = new (ELeave) CActiveSchedulerWait;
+        iFreeBufQ.Reset();
+        for (TInt b = 0; b < KBufs; ++b) User::LeaveIfError(iFreeBufQ.Append(b));
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
         iIdle = CIdle::NewL(CActive::EPriorityIdle);
@@ -49,6 +55,8 @@ public:
         {
         delete iIdle;
         if (iStream) { iStream->Stop(); delete iStream; }
+        delete iAudioWait;
+        iFreeBufQ.Close();
         if (iRunning) { TRAP_IGNORE(FlushSaveL()); br_close(); }
         delete iRom;
         delete iBmp;
@@ -96,7 +104,14 @@ public:
         LoadCheatsL();
         LoadExtraL();
         iStream = CMdaAudioOutputStream::NewL(*this);
+        // Samakan konfigurasi stream gpSP: format ditentukan sebelum Open,
+        // bukan di callback setelah stream mulai dibuka.
+        iSettings.iSampleRate = TMdaAudioDataSettings::ESampleRate16000Hz;
+        iSettings.iChannels = TMdaAudioDataSettings::EChannelsMono;
+        iSettings.iCaps = TMdaAudioDataSettings::ESampleRateFixed | iSettings.iSampleRate;
+        iSettings.iFlags = TMdaAudioDataSettings::ENoNetworkRouting;
         iStream->Open(&iSettings);
+        iAudioWait->Start();
         iNext = User::NTickCount();
         iIdle->Start(TCallBack(Tick, this));
         }
@@ -143,25 +158,29 @@ public:
     void MaoscOpenComplete(TInt aError)
         {
         iOpenErr = aError;
-        if (aError != KErrNone) return;
-        TRAPD(err, iStream->SetAudioPropertiesL(TMdaAudioDataSettings::ESampleRate16000Hz, TMdaAudioDataSettings::EChannelsMono));
-        iPropErr = err;
-        if (err != KErrNone) return;
-        iStream->SetPriority(EMdaPriorityNormal, EMdaPriorityPreferenceNone);
-        iReady = ETrue;
-        ApplyVolume();
+        iPropErr = aError;
+        if (aError == KErrNone)
+            {
+            iStream->SetPriority(EPriorityMuchMore, EMdaPriorityPreferenceNone);
+            iReady = ETrue;
+            ApplyVolume();
+            }
+        if (iAudioWait) iAudioWait->AsyncStop();
         }
     void MaoscBufferCopied(TInt aError, const TDesC8& aBuf)
         {
-        if (iPending > 0) --iPending;
         if (aError == KErrNone) ++iPlayed; else iLastErr = aError;
-        for (TInt i = 0; i < KBufs; ++i) if (iAudio[i].Ptr() == aBuf.Ptr()) iAudio[i].Zero();
+        for (TInt i = 0; i < KBufs; ++i)
+            if (iAudio[i].Ptr() == aBuf.Ptr())
+                {
+                iAudio[i].Zero();
+                if (iFreeBufQ.Find(i) == KErrNotFound) iFreeBufQ.Append(i);
+                break;
+                }
         }
     void MaoscPlayComplete(TInt aError)
         {
         iLastErr = aError;
-        iPending = 0;
-        iPrimed = EFalse;
         }
 
 private:
@@ -170,41 +189,60 @@ private:
         if (iReady) iStream->SetVolume(iStream->MaxVolume() * iExtra.iVol / 3);
         }
 
-    // Kumpulkan sekitar 100 ms per buffer; tahan 2 buffer dulu sebelum mulai,
-    // karena potongan yang terlalu kecil bisa tidak pernah terdengar
+    // Pola gpSP: ambil buffer kosong, isi PCM, kirim ke MDA,
+    // lalu buffer baru boleh dipakai lagi setelah MaoscBufferCopied.
     void PlayAudio()
         {
-        // Jangan ambil sampel baru saat antrean output penuh.
-        // Sampel tetap berada di blip buffer; tidak dibuang seperti sebelumnya.
-        if (iReady && iExtra.iVol && iPending >= KMaxPending) return;
-        TBuf8<8192>& b = iAudio[(iNextBuf + iHeld) % KBufs];
-        TInt len = b.Length();
-        TInt16* out = reinterpret_cast<TInt16*>(const_cast<TUint8*>(b.Ptr()) + len);
-        TInt n = br_audio(out, (b.MaxLength() - len) / 2);
-        for (TInt i = 0; i < n; ++i) iPeak = Max(iPeak, Abs(TInt(out[i])));
-        if (!iReady || !iExtra.iVol) { b.Zero(); return; }
-        b.SetLength(len + n * 2);
-        if (b.Length() < 3200) return;
-        ++iHeld;
-        if (!iPrimed && iHeld < 2) return;
-        iPrimed = ETrue;
-        while (iHeld > 0)
+        if (!iReady || !iExtra.iVol)
             {
-            TBuf8<8192>& w = iAudio[iNextBuf];
-            iNextBuf = (iNextBuf + 1) % KBufs;
-            --iHeld;
-            ++iPending;
-            TRAPD(err, iStream->WriteL(w));
-            if (err != KErrNone) { --iPending; iLastErr = err; }
-            else ++iWrites;
+            TInt16 discard[320];
+            br_audio(discard, 320);
+            return;
             }
+
+        if (iFillBuf < 0)
+            {
+            // Sisakan minimal satu buffer bebas agar emulasi tidak
+            // menimpa buffer yang masih dipakai audio server.
+            if (iFreeBufQ.Count() < 2) return;
+            iFillBuf = iFreeBufQ[0];
+            iFreeBufQ.Remove(0);
+            iFreeBufQ.Compress();
+            }
+
+        TBuf8<8192>& b = iAudio[iFillBuf];
+        TInt len = b.Length();
+        TInt maxSamples = Min((b.MaxLength() - len) / 2,
+                              (KAudioChunkBytes - len) / 2);
+        if (maxSamples <= 0) return;
+        TInt16* out = reinterpret_cast<TInt16*>(const_cast<TUint8*>(b.Ptr()) + len);
+        TInt n = br_audio(out, maxSamples);
+        for (TInt i = 0; i < n; ++i) iPeak = Max(iPeak, Abs(TInt(out[i])));
+        if (n > 0) b.SetLength(len + n * 2);
+        if (b.Length() < KAudioChunkBytes) return;
+
+        TInt sendBuf = iFillBuf;
+        iFillBuf = -1;
+        TRAPD(err, iStream->WriteL(iAudio[sendBuf]));
+        if (err != KErrNone)
+            {
+            iAudio[sendBuf].Zero();
+            if (iFreeBufQ.Find(sendBuf) == KErrNotFound) iFreeBufQ.Append(sendBuf);
+            iLastErr = err;
+            }
+        else ++iWrites;
         }
 
-    // Buang sisa buffer setelah berhenti atau kehabisan data
+    // Kembalikan semua buffer ke antrean kosong setelah stream dihentikan.
     void ResetAudio()
         {
-        iPending = 0; iHeld = 0; iPrimed = EFalse;
-        for (TInt i = 0; i < KBufs; ++i) iAudio[i].Zero();
+        iFillBuf = -1;
+        iFreeBufQ.Reset();
+        for (TInt i = 0; i < KBufs; ++i)
+            {
+            iAudio[i].Zero();
+            iFreeBufQ.Append(i);
+            }
         }
 
     void AudioInfo()
@@ -510,9 +548,11 @@ private:
     CMdaAudioOutputStream* iStream;
     TMdaAudioDataSettings iSettings;
     TBuf8<8192> iAudio[KBufs];
-    TInt iNextBuf, iPending, iHeld;
+    RArray<TInt> iFreeBufQ;
+    CActiveSchedulerWait* iAudioWait;
+    TInt iFillBuf;
     TInt iOpenErr, iPropErr, iWrites, iPlayed, iLastErr, iPeak;
-    TBool iReady, iPrimed;
+    TBool iReady;
     THmExtra iExtra;
     TInt iMapStep;
     TInt iNewMap[10];
