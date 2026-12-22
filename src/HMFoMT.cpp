@@ -407,12 +407,13 @@ private:
     void Step()
         {
         if (iMapStep >= 0) return;
-        TInt frames = iCfg.iSkip + 1;
-        for (TInt i = 0; i < frames; ++i) br_frame(iKeys);
+        // One emulation frame per tick. mGBA applies frameskip internally;
+        // advancing extra frames here unnecessarily overloads the CPU.
+        br_frame(iKeys);
         PlayAudio();
         Render();
         DrawNow();
-        iCount += frames;
+        ++iCount;
         if (iCount >= 600)   // sekitar 10 detik
             {
             iCount = 0;
@@ -423,34 +424,36 @@ private:
         // active scheduler harus bebas memproses callback pemutar audio MDA.
         }
 
-    // Skala dengan rasio 3:2 tetap, tidak pernah gepeng
+    // 3:2 default, 4:3, or stretch to the full screen.
     void Render()
         {
-        if (iGlesRenderer) { iGlesRenderer->Draw(br_video()); return; }
         if (!iBmp) return;
         const TSize s = iBmp->SizeInPixels();
-        TInt w = 240, h = 160;
-        if (iCfg.iView != 1)
+        TInt w = s.iWidth, h = s.iHeight;
+        if (iCfg.iView != 2)
             {
-            TBool byWidth = s.iWidth * 2 <= s.iHeight * 3;
-            if (iCfg.iView == 2) byWidth = !byWidth;
-            if (byWidth) { w = s.iWidth; h = w * 2 / 3; }
-            else { h = s.iHeight; w = h * 3 / 2; }
+            const TInt ratioW = (iCfg.iView == 1) ? 4 : 3;
+            const TInt ratioH = 3;
+            if (s.iWidth * ratioH <= s.iHeight * ratioW)
+                { w = s.iWidth; h = w * ratioH / ratioW; }
+            else
+                { h = s.iHeight; w = h * ratioW / ratioH; }
             }
         const TInt ox = (s.iWidth - w) / 2, oy = (s.iHeight - h) / 2;
-        const TInt x0 = Max(ox, 0), x1 = Min(ox + w, s.iWidth);
-        const TInt y0 = Max(oy, 0), y1 = Min(oy + h, s.iHeight);
-        const TUint16* src = br_video();
+        const TInt stepX = (240 << 16) / Max(w, 1);
+        const TInt stepY = (160 << 16) / Max(h, 1);
         const TInt stride = CFbsBitmap::ScanLineLength(s.iWidth, EColor64K);
-        const TInt stepX = (240 << 16) / w, stepY = (160 << 16) / h;
         iBmp->LockHeap();
         TUint8* base = reinterpret_cast<TUint8*>(iBmp->DataAddress());
-        for (TInt y = y0; y < y1; ++y)
+        Mem::FillZ(base, stride * s.iHeight);
+        const TUint16* src = br_video();
+        for (TInt y = 0; y < h; ++y)
             {
-            const TUint16* line = src + (((y - oy) * stepY) >> 16) * 256;
-            TUint16* d = reinterpret_cast<TUint16*>(base + y * stride) + x0;
-            TInt fx = (x0 - ox) * stepX;
-            for (TInt x = x0; x < x1; ++x, fx += stepX) *d++ = line[fx >> 16];
+            const TInt sy = (y * stepY) >> 16;
+            const TUint16* line = src + sy * 256;
+            TUint16* d = reinterpret_cast<TUint16*>(base + (oy + y) * stride) + ox;
+            TInt fx = 0;
+            for (TInt x = 0; x < w; ++x, fx += stepX) *d++ = line[fx >> 16];
             }
         iBmp->UnlockHeap();
         }
