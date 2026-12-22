@@ -76,7 +76,7 @@ public:
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
         glVertexPointer(2, GL_SHORT, 0, KVertices);
-        glTexCoordPointer(2, GL_SHORT, 0, KTexCoords);
+        glTexCoordPointer(2, GL_FIXED, 0, KTexCoords);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         eglSwapBuffers(iDisplay, iSurface);
         }
@@ -87,7 +87,6 @@ private:
         {
         EGLint attrs[] = {
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES_BIT,
             EGL_BUFFER_SIZE, 16,
             EGL_DEPTH_SIZE, 0,
             EGL_NONE
@@ -118,7 +117,7 @@ private:
         glViewport(0, 0, aSize.iWidth, aSize.iHeight);
         }
     static const GLshort KVertices[8];
-    static const GLshort KTexCoords[8];
+    static const GLfixed KTexCoords[8];
     EGLDisplay iDisplay;
     EGLConfig iConfig;
     EGLContext iContext;
@@ -127,8 +126,8 @@ private:
     };
 const GLshort CEglRenderer::KVertices[8] =
     { -1, -1, 1, -1, -1, 1, 1, 1 };
-const GLshort CEglRenderer::KTexCoords[8] =
-    { 0, 160, 256, 160, 0, 0, 256, 0 };
+const GLfixed CEglRenderer::KTexCoords[8] =
+    { 0, 40960, 65536, 40960, 0, 0, 65536, 0 };
 
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
@@ -155,6 +154,7 @@ public:
     ~CHmView()
         {
         delete iFrameTimer;
+        delete iGlesRenderer;
         if (iStream) { iStream->Stop(); delete iStream; }
         if (iRunning) { TRAP_IGNORE(FlushSaveL()); br_close(); }
         delete iRom;
