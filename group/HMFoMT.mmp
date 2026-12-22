@@ -55,6 +55,7 @@ LIBRARY           gdi.lib
 LIBRARY           ws32.lib
 LIBRARY           eikcoctl.lib
 LIBRARY           bafl.lib
+LIBRARY           mediaclientaudiostream.lib
 
 LANG              SC
 LIBRARY           eikdlg.lib
