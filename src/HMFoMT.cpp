@@ -76,14 +76,26 @@ public:
         eglMakeCurrent(iDisplay, iSurface, iSurface, iContext);
         glViewport(0, 0, aSize.iWidth, aSize.iHeight);
         }
-    void Draw(const TUint16* aPixels)
+    void Draw(const TUint16* aPixels, const TSize& aSize, TInt aMode)
         {
         if (!aPixels || iDisplay == EGL_NO_DISPLAY) return;
         if (!eglMakeCurrent(iDisplay, iSurface, iSurface, iContext)) return;
+        glViewport(0, 0, aSize.iWidth, aSize.iHeight);
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (aMode != 2)
+            {
+            const TInt ratioW = (aMode == 1) ? 4 : 3;
+            const TInt ratioH = 3;
+            TInt w = aSize.iWidth, h = aSize.iHeight;
+            if (aSize.iWidth * ratioH <= aSize.iHeight * ratioW)
+                h = w * ratioH / ratioW;
+            else
+                w = h * ratioW / ratioH;
+            glViewport((aSize.iWidth - w) / 2, (aSize.iHeight - h) / 2, w, h);
+            }
         glBindTexture(GL_TEXTURE_2D, iTexture);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 160, GL_RGB,
             GL_UNSIGNED_SHORT_5_6_5, aPixels);
-        glClear(GL_COLOR_BUFFER_BIT);
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnableClientState(GL_TEXTURE_COORD_ARRAY);
         glVertexPointer(2, GL_SHORT, 0, KVertices);
@@ -213,7 +225,7 @@ public:
         if (iCfg.iGles)
             {
             TRAPD(glErr, iGlesRenderer = CEglRenderer::NewL(Window(), Size()));
-            if (glErr != KErrNone) { iGlesRenderer = NULL; iCfg.iGles = 0; SaveConfigL(); }
+            if (glErr != KErrNone || !iGlesRenderer || !iGlesRenderer->IsPowerVRHardware()) { delete iGlesRenderer; iGlesRenderer = NULL; iCfg.iGles = 0; SaveConfigL(); }
             }
         br_frameskip(iCfg.iSkip);
         LoadCheatsL();
