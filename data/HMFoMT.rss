@@ -87,9 +87,9 @@ RESOURCE MENU_PANE r_hm_view
     {
     items =
         {
-        MENU_ITEM { command = EHmViewFit; txt = "Pas layar"; },
-        MENU_ITEM { command = EHmViewNative; txt = "Asli 1:1"; },
-        MENU_ITEM { command = EHmViewFill; txt = "Isi penuh (terpotong)"; }
+        MENU_ITEM { command = EHmView32; txt = "3:2"; },
+        MENU_ITEM { command = EHmView43; txt = "4:3"; },
+        MENU_ITEM { command = EHmViewFull; txt = "Full Screen"; }
         };
     }
 RESOURCE MENU_PANE r_hm_skip
