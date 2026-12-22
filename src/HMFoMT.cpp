@@ -174,6 +174,9 @@ private:
     // karena potongan yang terlalu kecil bisa tidak pernah terdengar
     void PlayAudio()
         {
+        // Jangan ambil sampel baru saat antrean output penuh.
+        // Sampel tetap berada di blip buffer; tidak dibuang seperti sebelumnya.
+        if (iReady && iExtra.iVol && iPending >= KMaxPending) return;
         TBuf8<8192>& b = iAudio[(iNextBuf + iHeld) % KBufs];
         TInt len = b.Length();
         TInt16* out = reinterpret_cast<TInt16*>(const_cast<TUint8*>(b.Ptr()) + len);
@@ -182,7 +185,6 @@ private:
         if (!iReady || !iExtra.iVol) { b.Zero(); return; }
         b.SetLength(len + n * 2);
         if (b.Length() < 3200) return;
-        if (iPending >= KMaxPending) { b.Zero(); return; }
         ++iHeld;
         if (!iPrimed && iHeld < 2) return;
         iPrimed = ETrue;
