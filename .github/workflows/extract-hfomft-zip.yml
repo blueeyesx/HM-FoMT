@@ -3,8 +3,6 @@ name: Extract HMFoMT ZIP into repository
 on:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/extract-hfomft-zip.yml'
   workflow_dispatch:
 
 permissions:
