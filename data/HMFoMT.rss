@@ -109,7 +109,8 @@ RESOURCE MENU_PANE r_hm_vol
         MENU_ITEM { command = EHmVol0; txt = "Mati"; },
         MENU_ITEM { command = EHmVol1; txt = "Pelan"; },
         MENU_ITEM { command = EHmVol2; txt = "Sedang"; },
-        MENU_ITEM { command = EHmVol3; txt = "Keras"; }
+        MENU_ITEM { command = EHmVol3; txt = "Keras"; },
+        MENU_ITEM { command = EHmVolInfo; txt = "Info suara"; }
         };
     }
 RESOURCE MENU_PANE r_hm_map
@@ -118,6 +119,24 @@ RESOURCE MENU_PANE r_hm_map
         {
         MENU_ITEM { command = EHmMapSet; txt = "Atur tombol"; },
         MENU_ITEM { command = EHmMapReset; txt = "Kembali ke bawaan"; }
+        };
+    }
+RESOURCE DIALOG r_hm_exit
+    {
+    flags = EGeneralQueryFlags;
+    buttons = R_AVKON_SOFTKEYS_YES_NO;
+    items =
+        {
+        DLG_LINE
+            {
+            type = EAknCtQuery;
+            id = EGeneralQuery;
+            control = AVKON_CONFIRMATION_QUERY
+                {
+                layout = EConfirmationQueryLayout;
+                label = "Keluar dari game?";
+                };
+            }
         };
     }
 RESOURCE DIALOG r_hm_query
