@@ -30,7 +30,14 @@ int br_open(const void* rom, int romSize, const void* sav, int savSize) {
 	return 1;
 }
 void br_close(void) { if (core) core->deinit(core); core = 0; set = 0; }
-void br_frame(unsigned keys) { core->setKeys(core, keys); core->runFrame(core); }
+int br_frame(unsigned keys) {
+	struct GBA* gba = (struct GBA*) core->board;
+	/* The mGBA renderer skips scanlines and finishFrame while this counter is positive. */
+	int rendered = (gba->video.frameskipCounter <= 0);
+	core->setKeys(core, keys);
+	core->runFrame(core);
+	return rendered;
+}
 /* Campur kiri+kanan menjadi mono */
 int br_audio(short* out, int max) {
 	static short right[2048];
