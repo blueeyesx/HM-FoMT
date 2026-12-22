@@ -39,6 +39,8 @@ RESOURCE MENU_PANE r_hm_menu
         MENU_ITEM { cascade = r_hm_ori; txt = "Orientasi"; },
         MENU_ITEM { cascade = r_hm_view; txt = "Tampilan"; },
         MENU_ITEM { cascade = r_hm_skip; txt = "Frameskip"; },
+        MENU_ITEM { cascade = r_hm_vol; txt = "Suara"; },
+        MENU_ITEM { cascade = r_hm_map; txt = "Tombol"; },
         MENU_ITEM { command = EAknSoftkeyExit; txt = "Keluar"; }
         };
     }
@@ -98,6 +100,24 @@ RESOURCE MENU_PANE r_hm_skip
         MENU_ITEM { command = EHmSkip2; txt = "2"; },
         MENU_ITEM { command = EHmSkip3; txt = "3"; },
         MENU_ITEM { command = EHmSkip4; txt = "4"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_vol
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmVol0; txt = "Mati"; },
+        MENU_ITEM { command = EHmVol1; txt = "Pelan"; },
+        MENU_ITEM { command = EHmVol2; txt = "Sedang"; },
+        MENU_ITEM { command = EHmVol3; txt = "Keras"; }
+        };
+    }
+RESOURCE MENU_PANE r_hm_map
+    {
+    items =
+        {
+        MENU_ITEM { command = EHmMapSet; txt = "Atur tombol"; },
+        MENU_ITEM { command = EHmMapReset; txt = "Kembali ke bawaan"; }
         };
     }
 RESOURCE DIALOG r_hm_query
