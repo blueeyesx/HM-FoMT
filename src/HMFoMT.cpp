@@ -123,8 +123,9 @@ public:
         iKeys = 0;
         if (aPause)
             {
-            if (iStream) iStream->Stop();
-            ResetAudio();
+            // Keep the stream and outstanding buffers alive while the exit
+            // confirmation dialog is open. Stop/Reset leaves iReady true
+            // but the stream stopped when the user cancels the dialog.
             TRAP_IGNORE(FlushSaveL());
             }
         else
