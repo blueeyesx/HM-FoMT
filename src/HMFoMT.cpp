@@ -60,6 +60,16 @@ public:
             eglTerminate(iDisplay);
             }
         }
+    TBool IsPowerVRHardware() const
+        {
+        // N95 8GB uses the PowerVR MBX hardware OpenGL ES driver.
+        // Reject software/unknown renderers instead of silently claiming GPU use.
+        const GLubyte* renderer = glGetString(GL_RENDERER);
+        if (!renderer) return EFalse;
+        TPtrC8 name((const TUint8*)renderer);
+        return (name.FindF(_L8("PowerVR")) != KErrNotFound ||
+                name.FindF(_L8("MBX")) != KErrNotFound);
+        }
     void Resize(const TSize& aSize)
         {
         if (iDisplay == EGL_NO_DISPLAY || iSurface == EGL_NO_SURFACE) return;
@@ -268,16 +278,17 @@ public:
             else
                 {
                 TRAPD(glErr, iGlesRenderer = CEglRenderer::NewL(Window(), Size()));
-                if (glErr == KErrNone)
+                if (glErr == KErrNone && iGlesRenderer &&
+                    iGlesRenderer->IsPowerVRHardware())
                     {
                     iCfg.iGles = 1; SaveConfigL();
-                    Note(_L("OpenGL ES 1.1 ON"));
+                    Note(_L("GPU PowerVR MBX aktif - OpenGL ES 1.1"));
                     }
                 else
                     {
                     delete iGlesRenderer; iGlesRenderer = NULL;
                     iCfg.iGles = 0; SaveConfigL();
-                    Note(_L("GLES 1.1 tidak tersedia - software renderer"));
+                    Note(_L("GPU PowerVR MBX tidak terdeteksi - GLES dimatikan"));
                     }
                 }
             }
