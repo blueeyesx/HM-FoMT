@@ -85,7 +85,7 @@ public:
         if (aMode != 2)
             {
             const TInt ratioW = aPortrait ? ((aMode == 1) ? 3 : 2) : ((aMode == 1) ? 4 : 3);
-            const TInt ratioH = aPortrait ? 4 : 3;
+            const TInt ratioH = aPortrait ? ((aMode == 1) ? 4 : 3) : 3;
             TInt w = aSize.iWidth, h = aSize.iHeight;
             if (aSize.iWidth * ratioH <= aSize.iHeight * ratioW)
                 h = w * ratioH / ratioW;
@@ -312,7 +312,7 @@ public:
         }
 
     TInt Orientation() const { return iCfg.iOri; }
-    void SetOrientationL(TInt aOri) { iCfg.iOri = aOri; if (iRunning) SaveConfigL(); }
+    void SetOrientationL(TInt aOri) { iCfg.iOri = aOri; if (iRunning) { SaveConfigL(); Render(); DrawNow(); } }
 
     void MaoscOpenComplete(TInt aError)
         {
@@ -440,11 +440,20 @@ private:
         }
 
     // 3:2 default, 4:3, or stretch to the full screen.
+    TBool IsPortrait() const
+        {
+        if (iCfg.iOri == 1) return ETrue;
+        if (iCfg.iOri == 2) return EFalse;
+        // Auto mengikuti ukuran window aktual setelah Symbian selesai rotasi.
+        const TSize size = Size();
+        return (size.iHeight > size.iWidth);
+        }
+
     void Render()
         {
         if (iGlesRenderer)
             {
-            iGlesRenderer->Draw(br_video(), Size(), iCfg.iView, iCfg.iOri == 1);
+            iGlesRenderer->Draw(br_video(), Size(), iCfg.iView, IsPortrait());
             return;
             }
         if (!iBmp) return;
@@ -452,7 +461,7 @@ private:
         TInt w = s.iWidth, h = s.iHeight;
         if (iCfg.iView != 2)
             {
-            const TBool portrait = (iCfg.iOri == 1);
+            const TBool portrait = IsPortrait();
             const TInt ratioW = portrait ? ((iCfg.iView == 1) ? 3 : 2) : ((iCfg.iView == 1) ? 4 : 3);
             const TInt ratioH = portrait ? 4 : 3;
             if (s.iWidth * ratioH <= s.iHeight * ratioW)
