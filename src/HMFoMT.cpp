@@ -264,14 +264,14 @@ public:
         else if (aCmd == EHmCheatOn) br_cheat_enable(1);
         else if (aCmd == EHmCheatOff) br_cheat_enable(0);
         else if (aCmd == EHmCheatClear) br_cheat_clear();
-        else if (aCmd >= EHmViewFit && aCmd <= EHmViewFill) { iCfg.iView = aCmd - EHmViewFit; SaveConfigL(); Clear(); }
+        else if (aCmd >= EHmView32 && aCmd <= EHmViewFull) { iCfg.iView = aCmd - EHmView32; SaveConfigL(); Clear(); }
         else if (aCmd >= EHmSkip0 && aCmd <= EHmSkip4) { iCfg.iSkip = aCmd - EHmSkip0; br_frameskip(iCfg.iSkip); SaveConfigL(); }
         else if (aCmd >= EHmVol0 && aCmd <= EHmVol3) { iExtra.iVol = aCmd - EHmVol0; ApplyVolume(); SaveExtraL(); }
         else if (aCmd == EHmVolInfo) AudioInfo();
         else if (aCmd == EHmCpuInterpreter)
             {
             iCfg.iDynarec = 0; SaveConfigL();
-            Note(_L("CPU: Interpreter (Basic/Default)"));
+            Note(_L("Interpreter"));
             }
         else if (aCmd == EHmDynarecOn)
             {
@@ -439,6 +439,11 @@ private:
     // 3:2 default, 4:3, or stretch to the full screen.
     void Render()
         {
+        if (iGlesRenderer)
+            {
+            iGlesRenderer->Draw(br_video(), Size(), iCfg.iView);
+            return;
+            }
         if (!iBmp) return;
         const TSize s = iBmp->SizeInPixels();
         TInt w = s.iWidth, h = s.iHeight;
