@@ -424,10 +424,14 @@ private:
         if (iMapStep >= 0) return;
         // One emulation frame per tick. mGBA applies frameskip internally;
         // advancing extra frames here unnecessarily overloads the CPU.
-        br_frame(iKeys);
+        const TInt rendered = br_frame(iKeys);
         PlayAudio();
-        Render();
-        DrawNow();
+        // Do not scale, upload, or redraw frames that mGBA intentionally skipped.
+        if (rendered)
+            {
+            Render();
+            DrawNow();
+            }
         ++iCount;
         if (iCount >= 600)   // sekitar 10 detik
             {
