@@ -27,8 +27,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo dpkg --add-architecture i386
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq \
+          export DEBIAN_FRONTEND=noninteractive
+          timeout 15m sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -qq
+          timeout 20m sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -qq --no-install-recommends \
             build-essential unshield perl flex bison zlib1g zlib1g-dev zlib1g:i386 \
             unzip curl libc6:i386 openssl wine
 
