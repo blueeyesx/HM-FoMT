@@ -27,7 +27,7 @@ struct THmConfig { TInt iOri; TInt iView; TInt iSkip; };
 // iMap[0] == 0 berarti memakai tombol bawaan
 struct THmExtra { TInt iVol; TInt iMap[10]; };
 const TInt KBufs = 8;
-const TInt KMaxPending = 6;    // batasi jeda suara sekitar 0,2 detik
+const TInt KMaxPending = 4;    // batasi jeda suara sekitar 0,4 detik
 
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
@@ -37,6 +37,7 @@ public:
         CreateWindowL();
         iCfg.iOri = 0; iCfg.iView = 0; iCfg.iSkip = 1;
         iExtra.iVol = 2;
+        iOpenErr = iPropErr = 999;   // 999 = belum dijawab sistem
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
         iIdle = CIdle::NewL(CActive::EPriorityIdle);
@@ -108,7 +109,7 @@ public:
         if (aPause)
             {
             if (iStream) iStream->Stop();
-            iPending = 0;
+            ResetAudio();
             TRAP_IGNORE(FlushSaveL());
             }
         else
@@ -131,6 +132,7 @@ public:
         else if (aCmd >= EHmViewFit && aCmd <= EHmViewFill) { iCfg.iView = aCmd - EHmViewFit; SaveConfigL(); Clear(); }
         else if (aCmd >= EHmSkip0 && aCmd <= EHmSkip4) { iCfg.iSkip = aCmd - EHmSkip0; br_frameskip(iCfg.iSkip); SaveConfigL(); }
         else if (aCmd >= EHmVol0 && aCmd <= EHmVol3) { iExtra.iVol = aCmd - EHmVol0; ApplyVolume(); SaveExtraL(); }
+        else if (aCmd == EHmVolInfo) AudioInfo();
         else if (aCmd == EHmMapSet) { iKeys = 0; iMapStep = 0; DrawNow(); }
         else if (aCmd == EHmMapReset) { iKeys = 0; iMapStep = -1; Mem::FillZ(iExtra.iMap, sizeof(iExtra.iMap)); SaveExtraL(); DrawNow(); }
         }
@@ -140,15 +142,27 @@ public:
 
     void MaoscOpenComplete(TInt aError)
         {
+        iOpenErr = aError;
         if (aError != KErrNone) return;
         TRAPD(err, iStream->SetAudioPropertiesL(TMdaAudioDataSettings::ESampleRate16000Hz, TMdaAudioDataSettings::EChannelsMono));
+        iPropErr = err;
         if (err != KErrNone) return;
         iStream->SetPriority(EMdaPriorityNormal, EMdaPriorityPreferenceNone);
         iReady = ETrue;
         ApplyVolume();
         }
-    void MaoscBufferCopied(TInt, const TDesC8&) { if (iPending > 0) --iPending; }
-    void MaoscPlayComplete(TInt) { iPending = 0; }
+    void MaoscBufferCopied(TInt aError, const TDesC8& aBuf)
+        {
+        if (iPending > 0) --iPending;
+        if (aError == KErrNone) ++iPlayed; else iLastErr = aError;
+        for (TInt i = 0; i < KBufs; ++i) if (iAudio[i].Ptr() == aBuf.Ptr()) iAudio[i].Zero();
+        }
+    void MaoscPlayComplete(TInt aError)
+        {
+        iLastErr = aError;
+        iPending = 0;
+        iPrimed = EFalse;
+        }
 
 private:
     void ApplyVolume()
@@ -156,16 +170,47 @@ private:
         if (iReady) iStream->SetVolume(iStream->MaxVolume() * iExtra.iVol / 3);
         }
 
+    // Kumpulkan sekitar 100 ms per buffer; tahan 2 buffer dulu sebelum mulai,
+    // karena potongan yang terlalu kecil bisa tidak pernah terdengar
     void PlayAudio()
         {
-        TBuf8<4096>& b = iAudio[iNextBuf];
-        TInt n = br_audio(reinterpret_cast<short*>(const_cast<TUint8*>(b.Ptr())), 2048);
-        if (!iReady || !iExtra.iVol || n <= 0 || iPending >= KMaxPending) return;
-        b.SetLength(n * 2);
-        ++iPending;
-        TRAPD(err, iStream->WriteL(b));
-        if (err != KErrNone) --iPending;
-        iNextBuf = (iNextBuf + 1) % KBufs;
+        TBuf8<8192>& b = iAudio[(iNextBuf + iHeld) % KBufs];
+        TInt len = b.Length();
+        TInt16* out = reinterpret_cast<TInt16*>(const_cast<TUint8*>(b.Ptr()) + len);
+        TInt n = br_audio(out, (b.MaxLength() - len) / 2);
+        for (TInt i = 0; i < n; ++i) iPeak = Max(iPeak, Abs(TInt(out[i])));
+        if (!iReady || !iExtra.iVol) { b.Zero(); return; }
+        b.SetLength(len + n * 2);
+        if (b.Length() < 3200) return;
+        if (iPending >= KMaxPending) { b.Zero(); return; }
+        ++iHeld;
+        if (!iPrimed && iHeld < 2) return;
+        iPrimed = ETrue;
+        while (iHeld > 0)
+            {
+            TBuf8<8192>& w = iAudio[iNextBuf];
+            iNextBuf = (iNextBuf + 1) % KBufs;
+            --iHeld;
+            ++iPending;
+            TRAPD(err, iStream->WriteL(w));
+            if (err != KErrNone) { --iPending; iLastErr = err; }
+            else ++iWrites;
+            }
+        }
+
+    // Buang sisa buffer setelah berhenti atau kehabisan data
+    void ResetAudio()
+        {
+        iPending = 0; iHeld = 0; iPrimed = EFalse;
+        for (TInt i = 0; i < KBufs; ++i) iAudio[i].Zero();
+        }
+
+    void AudioInfo()
+        {
+        TBuf<100> t;
+        t.Format(_L("buka %d, set %d, kirim %d, main %d, err %d, puncak %d"),
+            iOpenErr, iPropErr, iWrites, iPlayed, iLastErr, iPeak);
+        Note(t);
         }
 
     void LoadExtraL()
@@ -462,9 +507,10 @@ private:
     TBool iRunning;
     CMdaAudioOutputStream* iStream;
     TMdaAudioDataSettings iSettings;
-    TBuf8<4096> iAudio[KBufs];
-    TInt iNextBuf, iPending;
-    TBool iReady;
+    TBuf8<8192> iAudio[KBufs];
+    TInt iNextBuf, iPending, iHeld;
+    TInt iOpenErr, iPropErr, iWrites, iPlayed, iLastErr, iPeak;
+    TBool iReady, iPrimed;
     THmExtra iExtra;
     TInt iMapStep;
     TInt iNewMap[10];
@@ -495,7 +541,15 @@ private:
         }
     void HandleCommandL(TInt aCmd)
         {
-        if (aCmd == EAknSoftkeyExit || aCmd == EEikCmdExit) { Exit(); return; }
+        if (aCmd == EEikCmdExit) { Exit(); return; }
+        if (aCmd == EAknSoftkeyExit)
+            {
+            iView->SetPaused(ETrue);
+            CAknQueryDialog* dlg = CAknQueryDialog::NewL(CAknQueryDialog::ENoTone);
+            if (dlg->ExecuteLD(R_HM_EXIT)) Exit();
+            else iView->SetPaused(EFalse);
+            return;
+            }
         if (aCmd >= EHmOriAuto && aCmd <= EHmOriLand)
             {
             iView->SetOrientationL(aCmd - EHmOriAuto);
