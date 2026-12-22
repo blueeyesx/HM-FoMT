@@ -10,6 +10,9 @@
 #include <bautils.h>
 #include <f32file.h>
 #include <eikmenub.h>
+#include <eikenv.h>
+#include <mdaaudiooutputstream.h>
+#include <mda/common/audio.h>
 #include <HMFoMT.rsg>
 #include <avkon.hrh>
 #include "HMFoMT.hrh"
@@ -21,14 +24,20 @@ _LIT(KDirC, "C:\\Data\\HMFoMT\\");
 const TInt KSavSize = 0x8000;
 
 struct THmConfig { TInt iOri; TInt iView; TInt iSkip; };
+// iMap[0] == 0 berarti memakai tombol bawaan
+struct THmExtra { TInt iVol; TInt iMap[10]; };
+const TInt KBufs = 8;
+const TInt KMaxPending = 6;    // batasi jeda suara sekitar 0,2 detik
 
-class CHmView : public CCoeControl
+class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
 public:
     void ConstructL(const TRect& aRect)
         {
         CreateWindowL();
         iCfg.iOri = 0; iCfg.iView = 0; iCfg.iSkip = 1;
+        iExtra.iVol = 2;
+        iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
         iIdle = CIdle::NewL(CActive::EPriorityIdle);
         SetRect(aRect);
@@ -38,6 +47,7 @@ public:
     ~CHmView()
         {
         delete iIdle;
+        if (iStream) { iStream->Stop(); delete iStream; }
         if (iRunning) { TRAP_IGNORE(FlushSaveL()); br_close(); }
         delete iRom;
         delete iBmp;
@@ -83,6 +93,9 @@ public:
         iRunning = ETrue;
         br_frameskip(iCfg.iSkip);
         LoadCheatsL();
+        LoadExtraL();
+        iStream = CMdaAudioOutputStream::NewL(*this);
+        iStream->Open(&iSettings);
         iNext = User::NTickCount();
         iIdle->Start(TCallBack(Tick, this));
         }
@@ -92,7 +105,12 @@ public:
         if (!iRunning) return;
         iIdle->Cancel();
         iKeys = 0;
-        if (aPause) { TRAP_IGNORE(FlushSaveL()); }
+        if (aPause)
+            {
+            if (iStream) iStream->Stop();
+            iPending = 0;
+            TRAP_IGNORE(FlushSaveL());
+            }
         else
             {
             iNext = User::NTickCount();
@@ -112,18 +130,82 @@ public:
         else if (aCmd == EHmCheatClear) br_cheat_clear();
         else if (aCmd >= EHmViewFit && aCmd <= EHmViewFill) { iCfg.iView = aCmd - EHmViewFit; SaveConfigL(); Clear(); }
         else if (aCmd >= EHmSkip0 && aCmd <= EHmSkip4) { iCfg.iSkip = aCmd - EHmSkip0; br_frameskip(iCfg.iSkip); SaveConfigL(); }
+        else if (aCmd >= EHmVol0 && aCmd <= EHmVol3) { iExtra.iVol = aCmd - EHmVol0; ApplyVolume(); SaveExtraL(); }
+        else if (aCmd == EHmMapSet) { iKeys = 0; iMapStep = 0; DrawNow(); }
+        else if (aCmd == EHmMapReset) { iKeys = 0; iMapStep = -1; Mem::FillZ(iExtra.iMap, sizeof(iExtra.iMap)); SaveExtraL(); DrawNow(); }
         }
 
     TInt Orientation() const { return iCfg.iOri; }
     void SetOrientationL(TInt aOri) { iCfg.iOri = aOri; if (iRunning) SaveConfigL(); }
 
+    void MaoscOpenComplete(TInt aError)
+        {
+        if (aError != KErrNone) return;
+        TRAPD(err, iStream->SetAudioPropertiesL(TMdaAudioDataSettings::ESampleRate16000Hz, TMdaAudioDataSettings::EChannelsMono));
+        if (err != KErrNone) return;
+        iStream->SetPriority(EMdaPriorityNormal, EMdaPriorityPreferenceNone);
+        iReady = ETrue;
+        ApplyVolume();
+        }
+    void MaoscBufferCopied(TInt, const TDesC8&) { if (iPending > 0) --iPending; }
+    void MaoscPlayComplete(TInt) { iPending = 0; }
+
 private:
+    void ApplyVolume()
+        {
+        if (iReady) iStream->SetVolume(iStream->MaxVolume() * iExtra.iVol / 3);
+        }
+
+    void PlayAudio()
+        {
+        TBuf8<4096>& b = iAudio[iNextBuf];
+        TInt n = br_audio(reinterpret_cast<short*>(const_cast<TUint8*>(b.Ptr())), 2048);
+        if (!iReady || !iExtra.iVol || n <= 0 || iPending >= KMaxPending) return;
+        b.SetLength(n * 2);
+        ++iPending;
+        TRAPD(err, iStream->WriteL(b));
+        if (err != KErrNone) --iPending;
+        iNextBuf = (iNextBuf + 1) % KBufs;
+        }
+
+    void LoadExtraL()
+        {
+        HBufC8* buf = ReadL(Path(_L("extra.bin")));
+        if (buf && buf->Length() == sizeof(THmExtra)) Mem::Copy(&iExtra, buf->Ptr(), sizeof(THmExtra));
+        delete buf;
+        }
+
+    void SaveExtraL()
+        {
+        TPckgC<THmExtra> p(iExtra);
+        WriteL(_L("extra.bin"), p);
+        }
+
+    // Tangkap satu tombol untuk tiap tombol GBA
+    void MapKeyL(TInt aCode)
+        {
+        if (aCode == EStdKeyDevice0 || aCode == EStdKeyDevice1 || aCode == EStdKeyApplication0
+            || aCode == EStdKeyYes || aCode == EStdKeyNo) return;
+        for (TInt i = 0; i < iMapStep; ++i) if (iNewMap[i] == aCode) return;
+        iNewMap[iMapStep++] = aCode;
+        if (iMapStep == 10)
+            {
+            iMapStep = -1;
+            Mem::Copy(iExtra.iMap, iNewMap, sizeof(iNewMap));
+            SaveExtraL();
+            Note(_L("Tombol tersimpan"));
+            }
+        DrawNow();
+        }
+
     static TInt Tick(TAny* aSelf) { static_cast<CHmView*>(aSelf)->Step(); return ETrue; }
 
     void Step()
         {
+        if (iMapStep >= 0) { User::AfterHighRes(20000); iNext = User::NTickCount(); return; }
         TInt frames = iCfg.iSkip + 1;
         for (TInt i = 0; i < frames; ++i) br_frame(iKeys);
+        PlayAudio();
         Render();
         DrawNow();
         iCount += frames;
@@ -192,13 +274,37 @@ private:
         {
         if (iBmp) SystemGc().BitBlt(TPoint(0, 0), iBmp);
         else SystemGc().Clear();
+        if (iMapStep < 0) return;
+        static const TText* const KNames[10] =
+            { _S("A"), _S("B"), _S("SELECT"), _S("START"), _S("KANAN"), _S("KIRI"), _S("ATAS"), _S("BAWAH"), _S("R"), _S("L") };
+        TBuf<40> text(_L("Tekan tombol untuk "));
+        text.Append(TPtrC(KNames[iMapStep]));
+        CWindowGc& gc = SystemGc();
+        const CFont* font = CEikonEnv::Static()->NormalFont();
+        gc.UseFont(font);
+        gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+        gc.SetBrushColor(KRgbBlack);
+        gc.SetPenColor(KRgbWhite);
+        TRect box(0, Size().iHeight / 2 - 20, Size().iWidth, Size().iHeight / 2 + 20);
+        gc.DrawText(text, box, 20 + font->AscentInPixels() / 2, CGraphicsContext::ECenter);
+        gc.DiscardFont();
         }
 
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         // bit tombol GBA: A B SELECT START KANAN KIRI ATAS BAWAH R L
         TUint bit = 0;
-        switch (aKey.iScanCode)
+        if (iMapStep >= 0)
+            {
+            if (aType == EEventKeyDown) MapKeyL(aKey.iScanCode);
+            return EKeyWasConsumed;
+            }
+        if (iExtra.iMap[0])
+            {
+            for (TInt i = 0; i < 10; ++i) if (iExtra.iMap[i] == aKey.iScanCode) bit = 1 << i;
+            if (!bit) return EKeyWasNotConsumed;
+            }
+        else switch (aKey.iScanCode)
             {
             case EStdKeyDevice3: case EStdKeyEnter: case '5': case 'G': bit = 1; break;
             case EStdKeyBackspace: case '0': case 'M': case 'B': bit = 2; break;
@@ -354,6 +460,14 @@ private:
     TInt iCount;
     TUint16 iSavCrc;
     TBool iRunning;
+    CMdaAudioOutputStream* iStream;
+    TMdaAudioDataSettings iSettings;
+    TBuf8<4096> iAudio[KBufs];
+    TInt iNextBuf, iPending;
+    TBool iReady;
+    THmExtra iExtra;
+    TInt iMapStep;
+    TInt iNewMap[10];
     };
 
 class CHmAppUi : public CAknAppUi
@@ -362,6 +476,7 @@ public:
     void ConstructL()
         {
         BaseConstructL(EAknEnableSkin);
+        SetKeyBlockMode(ENoKeyBlock);   // bisa tekan beberapa tombol sekaligus
         iView = new (ELeave) CHmView;
         iView->SetMopParent(this);
         iView->ConstructL(ApplicationRect());

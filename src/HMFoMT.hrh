@@ -5,5 +5,7 @@ enum THmCmd
     EHmCheatAdd, EHmCheatReload, EHmCheatOn, EHmCheatOff, EHmCheatClear,
     EHmOriAuto, EHmOriPort, EHmOriLand,
     EHmViewFit, EHmViewNative, EHmViewFill,
-    EHmSkip0, EHmSkip1, EHmSkip2, EHmSkip3, EHmSkip4
+    EHmSkip0, EHmSkip1, EHmSkip2, EHmSkip3, EHmSkip4,
+    EHmVol0, EHmVol1, EHmVol2, EHmVol3,
+    EHmMapSet, EHmMapReset
     };

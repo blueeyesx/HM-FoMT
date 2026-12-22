@@ -1,4 +1,5 @@
 #include <mgba/core/core.h>
+#include <mgba/core/blip_buf.h>
 #include <mgba/core/cheats.h>
 #include <mgba/core/log.h>
 #include <mgba/gba/core.h>
@@ -24,10 +25,25 @@ int br_open(const void* rom, int romSize, const void* sav, int savSize) {
 	if (!core->loadROM(core, VFileFromConstMemory(rom, romSize))) return 0;
 	core->loadSave(core, VFileMemChunk(sav, savSize));
 	core->reset(core);
+	blip_set_rates(core->getAudioChannel(core, 0), core->frequency(core), BR_RATE);
+	blip_set_rates(core->getAudioChannel(core, 1), core->frequency(core), BR_RATE);
 	return 1;
 }
 void br_close(void) { if (core) core->deinit(core); core = 0; set = 0; }
 void br_frame(unsigned keys) { core->setKeys(core, keys); core->runFrame(core); }
+/* Campur kiri+kanan menjadi mono */
+int br_audio(short* out, int max) {
+	static short right[2048];
+	struct blip_t* l = core->getAudioChannel(core, 0);
+	struct blip_t* r = core->getAudioChannel(core, 1);
+	int i, n = blip_samples_avail(l);
+	if (n > max) n = max;
+	if (n > 2048) n = 2048;
+	n = blip_read_samples(l, out, n, 0);
+	blip_read_samples(r, right, n, 0);
+	for (i = 0; i < n; ++i) out[i] = (short) ((out[i] + right[i]) >> 1);
+	return n;
+}
 const unsigned short* br_video(void) { return (const unsigned short*) video; }
 void br_frameskip(int n) { ((struct GBA*) core->board)->video.frameskip = n; }
 int br_state_size(void) { return core->stateSize(core); }
