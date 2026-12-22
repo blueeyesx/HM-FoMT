@@ -118,11 +118,9 @@ RESOURCE MENU_PANE r_hm_performa
     {
     items =
         {
-        MENU_ITEM { command = EHmCpuInterpreter; txt = "CPU: Interpreter (Basic/Default)"; },
-        MENU_ITEM { command = EHmDynarecOn; txt = "ARM Dynarec: ON"; },
-        MENU_ITEM { command = EHmDynarecOff; txt = "ARM Dynarec: OFF"; },
-        MENU_ITEM { command = EHmGlesOn; txt = "OpenGL ES: ON"; },
-        MENU_ITEM { command = EHmGlesOff; txt = "OpenGL ES: OFF"; }
+        MENU_ITEM { command = EHmCpuInterpreter; txt = "CPU: Interpreter"; },
+        MENU_ITEM { command = EHmDynarecOn; txt = "Dynarec"; },
+        MENU_ITEM { command = EHmGlesOn; txt = "OpenGL ES 1.1"; }
         };
     }
 RESOURCE MENU_PANE r_hm_map
