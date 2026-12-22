@@ -2,7 +2,7 @@ name: Build HMFoMT S60v3 FP1 (SISX)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, audio-fix-from-build16 ]
   workflow_dispatch:
     inputs:
       sdk_variant:
