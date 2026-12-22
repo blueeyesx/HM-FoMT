@@ -27,7 +27,7 @@ struct THmConfig { TInt iOri; TInt iView; TInt iSkip; };
 // iMap[0] == 0 berarti memakai tombol bawaan
 struct THmExtra { TInt iVol; TInt iMap[10]; };
 const TInt KBufs = 8;
-const TInt KMaxPending = 4;    // batasi jeda suara sekitar 0,4 detik
+const TInt KMaxPending = 6;    // jaga antrean audio tetap pendek
 
 class CHmView : public CCoeControl, public MMdaAudioOutputStreamCallback
     {
@@ -37,17 +37,23 @@ public:
         CreateWindowL();
         iCfg.iOri = 0; iCfg.iView = 0; iCfg.iSkip = 1;
         iExtra.iVol = 2;
+        iKeys = 0; iCount = 0; iSavCrc = 0;
+        iRunning = EFalse;
+        iNextBuf = 0; iPending = 0; iHeld = 0;
         iOpenErr = iPropErr = 999;   // 999 = belum dijawab sistem
+        iWrites = iPlayed = iLastErr = iPeak = 0;
+        iReady = EFalse; iPrimed = EFalse;
+        for (TInt i = 0; i < KBufs; ++i) iAudio[i].Zero();
         iMapStep = -1;
         User::LeaveIfError(iFs.Connect());
-        iIdle = CIdle::NewL(CActive::EPriorityIdle);
+        iTimer = CPeriodic::NewL(EPriorityHigh);
         SetRect(aRect);
         ActivateL();
         }
 
     ~CHmView()
         {
-        delete iIdle;
+        delete iTimer;
         if (iStream) { iStream->Stop(); delete iStream; }
         if (iRunning) { TRAP_IGNORE(FlushSaveL()); br_close(); }
         delete iRom;
@@ -97,14 +103,13 @@ public:
         LoadExtraL();
         iStream = CMdaAudioOutputStream::NewL(*this);
         iStream->Open(&iSettings);
-        iNext = User::NTickCount();
-        iIdle->Start(TCallBack(Tick, this));
+        iTimer->Start(0, 16667, TCallBack(Tick, this));
         }
 
     void SetPaused(TBool aPause)
         {
         if (!iRunning) return;
-        iIdle->Cancel();
+        iTimer->Cancel();
         iKeys = 0;
         if (aPause)
             {
@@ -114,8 +119,7 @@ public:
             }
         else
             {
-            iNext = User::NTickCount();
-            iIdle->Start(TCallBack(Tick, this));
+            iTimer->Start(0, 16667, TCallBack(Tick, this));
             }
         }
 
@@ -170,8 +174,7 @@ private:
         if (iReady) iStream->SetVolume(iStream->MaxVolume() * iExtra.iVol / 3);
         }
 
-    // Kumpulkan sekitar 100 ms per buffer; tahan 2 buffer dulu sebelum mulai,
-    // karena potongan yang terlalu kecil bisa tidak pernah terdengar
+    // Kumpulkan sekitar 40 ms per buffer; mulai setelah dua buffer siap.
     void PlayAudio()
         {
         TBuf8<8192>& b = iAudio[(iNextBuf + iHeld) % KBufs];
@@ -181,7 +184,7 @@ private:
         for (TInt i = 0; i < n; ++i) iPeak = Max(iPeak, Abs(TInt(out[i])));
         if (!iReady || !iExtra.iVol) { b.Zero(); return; }
         b.SetLength(len + n * 2);
-        if (b.Length() < 3200) return;
+        if (b.Length() < 1280) return;
         if (iPending >= KMaxPending) { b.Zero(); return; }
         ++iHeld;
         if (!iPrimed && iHeld < 2) return;
@@ -247,24 +250,22 @@ private:
 
     void Step()
         {
-        if (iMapStep >= 0) { User::AfterHighRes(20000); iNext = User::NTickCount(); return; }
-        TInt frames = iCfg.iSkip + 1;
-        for (TInt i = 0; i < frames; ++i) br_frame(iKeys);
+        if (iMapStep >= 0) return;
+        // Satu frame emulasi per tick: frameskip hanya mengurangi render inti,
+        // bukan mempercepat laju game atau menumpuk sampel audio.
+        br_frame(iKeys);
         PlayAudio();
         Render();
         DrawNow();
-        iCount += frames;
+        ++iCount;
         if (iCount >= 600)   // sekitar 10 detik
             {
             iCount = 0;
             TRAP_IGNORE(FlushSaveL());
             User::ResetInactivityTime();
             }
-        // jaga 60 fps (satuan NTickCount = 1 ms)
-        iNext += frames * 50 / 3;
-        TInt wait = TInt(iNext - User::NTickCount());
-        if (wait > 0 && wait < 200) User::AfterHighRes(wait * 1000);
-        else if (wait < -200) iNext = User::NTickCount();
+        // CPeriodic menjaga tick tanpa memblokir active scheduler; callback audio
+        // dapat berjalan di antara frame emulasi.
         }
 
     // Skala dengan rasio 3:2 tetap, tidak pernah gepeng
@@ -495,13 +496,12 @@ private:
         }
 
     RFs iFs;
-    CIdle* iIdle;
+    CPeriodic* iTimer;
     CFbsBitmap* iBmp;
     HBufC8* iRom;
     TFileName iDir;
     THmConfig iCfg;
     TUint iKeys;
-    TUint32 iNext;
     TInt iCount;
     TUint16 iSavCrc;
     TBool iRunning;
