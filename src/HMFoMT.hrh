@@ -9,5 +9,5 @@ enum THmCmd
     EHmVol0, EHmVol1, EHmVol2, EHmVol3,
     EHmMapSet, EHmMapReset,
     EHmVolInfo,
-    EHmCpuInterpreter, EHmDynarecOn, EHmDynarecOff, EHmGlesOn, EHmGlesOff
+    EHmCpuInterpreter, EHmDynarecOn, EHmGlesOn
     };
