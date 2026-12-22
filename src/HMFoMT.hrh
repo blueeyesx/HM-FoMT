@@ -1,9 +1,0 @@
-enum THmCmd
-    {
-    EHmSave1 = 0x6001, EHmSave2, EHmSave3,
-    EHmLoad1, EHmLoad2, EHmLoad3,
-    EHmCheatAdd, EHmCheatReload, EHmCheatOn, EHmCheatOff, EHmCheatClear,
-    EHmOriAuto, EHmOriPort, EHmOriLand,
-    EHmViewFit, EHmViewNative, EHmViewFill,
-    EHmSkip0, EHmSkip1, EHmSkip2, EHmSkip3, EHmSkip4
-    };
