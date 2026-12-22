@@ -8,5 +8,6 @@ enum THmCmd
     EHmSkip0, EHmSkip1, EHmSkip2, EHmSkip3, EHmSkip4,
     EHmVol0, EHmVol1, EHmVol2, EHmVol3,
     EHmMapSet, EHmMapReset,
-    EHmVolInfo
+    EHmVolInfo,
+    EHmCpuInterpreter, EHmDynarecOn, EHmDynarecOff, EHmGlesOn, EHmGlesOff
     };
