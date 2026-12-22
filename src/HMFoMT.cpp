@@ -15,6 +15,7 @@
 #include <mda/common/audio.h>
 #include <GLES/egl.h>
 #include <GLES/gl.h>
+#include <w32std.h>
 #include <HMFoMT.rsg>
 #include <avkon.hrh>
 #include "HMFoMT.hrh"
