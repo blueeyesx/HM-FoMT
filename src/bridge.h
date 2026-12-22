@@ -4,7 +4,7 @@ extern "C" {
 #endif
 int br_open(const void* rom, int romSize, const void* sav, int savSize);
 void br_close(void);
-void br_frame(unsigned keys);
+int br_frame(unsigned keys);
 #define BR_RATE 16000
 int br_audio(short* out, int max);   /* PCM16 mono */
 const unsigned short* br_video(void);   /* RGB565, lebar baris 256 */
